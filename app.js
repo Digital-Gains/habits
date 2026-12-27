@@ -1,5 +1,6 @@
-/* Koelkast: samen habits bijhouden. Plain JavaScript, no framework.
-   Data lives in Firestore under couples/{code}; with no Firebase config (or ?demo) it runs on sample data in memory. */
+/* Koelkast: samen habits bijhouden / tracking habits together. Plain JavaScript, no framework.
+   Data lives in Firestore under couples/{code}; with no Firebase config (or ?demo) it runs on sample data in memory.
+   Every visible text is written as L(dutch, english); each person picks their own language. */
 (() => {
 'use strict';
 
@@ -15,7 +16,16 @@ const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const $ = s => document.querySelector(s);
 const app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const NL = 'nl-NL';
+const PFX = DEMO ? 'kkdemo.' : 'kk.';
+const LS = {
+  get(k, d = null) { try { const v = localStorage.getItem(PFX + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(PFX + k, JSON.stringify(v)); } catch { } },
+  del(k) { try { localStorage.removeItem(PFX + k); } catch { } }
+};
+const LANG0 = LS.get('lang') || ((navigator.language || '').toLowerCase().startsWith('nl') ? 'nl' : 'en');
+let lang = LANG0 === 'en' ? 'en' : 'nl';
+const L = (nl, en) => lang === 'en' ? en : nl;
+const LOC = () => lang === 'en' ? 'en-GB' : 'nl-NL';
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -23,28 +33,28 @@ const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); retu
 const today = () => ymd(new Date());
 const monday = s => { const d = parse(s); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return ymd(d); };
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
-const dayName = (s, o = { weekday: 'long', day: 'numeric', month: 'long' }) => cap(parse(s).toLocaleDateString(NL, o));
-const monthName = m => cap(parse(m + '-01').toLocaleDateString(NL, { month: 'long', year: 'numeric' }));
-const clock = ms => new Date(ms).toLocaleTimeString(NL, { hour: '2-digit', minute: '2-digit' });
-const num = (v, dec = 0) => (v == null || v === '' || isNaN(v)) ? '–' : Number(v).toLocaleString(NL, { minimumFractionDigits: dec, maximumFractionDigits: dec });
-const euro = v => '€\u00a0' + Number(v || 0).toLocaleString(NL, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dayName = (s, o = { weekday: 'long', day: 'numeric', month: 'long' }) => cap(parse(s).toLocaleDateString(LOC(), o));
+const shortDate = s => parse(s).toLocaleDateString(LOC(), { day: 'numeric', month: 'short' });
+const monthName = m => cap(parse(m + '-01').toLocaleDateString(LOC(), { month: 'long', year: 'numeric' }));
+const clock = ms => new Date(ms).toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' });
+const num = (v, dec = 0) => (v == null || v === '' || isNaN(v)) ? '–' : Number(v).toLocaleString(LOC(), { minimumFractionDigits: dec, maximumFractionDigits: dec });
+const euro = v => new Intl.NumberFormat(LOC(), { style: 'currency', currency: 'EUR' }).format(Number(v || 0));
+const decIn = v => v == null ? '' : lang === 'en' ? String(v) : String(v).replace('.', ',');
 const rid = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); const al = 'abcdefghijkmnpqrstuvwxyz23456789'; return Array.from(a, b => al[b % 32]).join(''); };
 const initial = s => (String(s || '?').trim()[0] || '?').toUpperCase();
-const PFX = DEMO ? 'kkdemo.' : 'kk.';
-const LS = {
-  get(k, d = null) { try { const v = localStorage.getItem(PFX + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(PFX + k, JSON.stringify(v)); } catch { } },
-  del(k) { try { localStorage.removeItem(PFX + k); } catch { } }
-};
 const deepMerge = (t, s) => { for (const [k, v] of Object.entries(s)) { if (v && typeof v === 'object' && !Array.isArray(v)) { t[k] = deepMerge(t[k] && typeof t[k] === 'object' ? t[k] : {}, v); } else t[k] = v; } return t; };
+const plural = (n, nl1, nlN, en1, enN) => `${n} ${n === 1 ? L(nl1, en1) : L(nlN, enN)}`;
 
 const COLORS = ['#3B6CF6', '#8B5CF6', '#E8590C', '#0CA678', '#D6336C', '#1098AD', '#F59F00', '#5C5F66'];
 const SUGGEST = [
-  { t: '2 liter water drinken', w: 7 }, { t: '30 minuten bewegen', w: 5 }, { t: '10 minuten lezen', w: 5 },
-  { t: 'Geen alcohol', w: 6 }, { t: 'Geen snoep of chips', w: 6 }, { t: 'Voor 23:00 naar bed', w: 5 },
-  { t: 'Groente bij elke maaltijd', w: 5 }, { t: 'Geen telefoon in bed', w: 6 }, { t: '10 minuten opruimen', w: 5 },
-  { t: '5 minuten mediteren', w: 5 }, { t: 'Rekken en strekken', w: 4 }, { t: 'Gezond ontbijt', w: 6 }
+  { nl: '2 liter water drinken', en: 'Drink 2 litres of water', w: 7 }, { nl: '30 minuten bewegen', en: '30 minutes of exercise', w: 5 },
+  { nl: '10 minuten lezen', en: 'Read for 10 minutes', w: 5 }, { nl: 'Geen alcohol', en: 'No alcohol', w: 6 },
+  { nl: 'Geen snoep of chips', en: 'No sweets or crisps', w: 6 }, { nl: 'Voor 23:00 naar bed', en: 'In bed by 11 pm', w: 5 },
+  { nl: 'Groente bij elke maaltijd', en: 'Veggies with every meal', w: 5 }, { nl: 'Geen telefoon in bed', en: 'No phone in bed', w: 6 },
+  { nl: '10 minuten opruimen', en: 'Tidy up for 10 minutes', w: 5 }, { nl: '5 minuten mediteren', en: 'Meditate for 5 minutes', w: 5 },
+  { nl: 'Rekken en strekken', en: 'Stretching', w: 4 }, { nl: 'Gezond ontbijt', en: 'Healthy breakfast', w: 6 }
 ];
+const sTitle = s => lang === 'en' ? s.en : s.nl;
 const I = {
   left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
   right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
@@ -75,7 +85,7 @@ const rules = () => ({ potMiss: 0.5, potUnfilled: 1, startSlots: 2, weeks: 3, ..
 const people = () => Object.values(D().people).sort((a, b) => (a.created || 0) - (b.created || 0));
 const partnerOf = pid => people().find(p => p.id !== pid) || null;
 const color = pid => D().people[pid]?.color || COLORS[0];
-const nameOf = pid => D().people[pid]?.name || 'Iemand';
+const nameOf = pid => D().people[pid]?.name || L('Iemand', 'Someone');
 const joinDate = pid => { const c = D().people[pid]?.created; return c ? ymd(new Date(c)) : today(); };
 const byOrder = (a, b) => (a.order || 0) - (b.order || 0);
 const dayKey = (d, pid) => `${d}_${pid}`;
@@ -86,6 +96,16 @@ const isDone = (h, d) => !!dayDoc(h.pid, d)?.done?.[h.id];
 const filled = (pid, d) => !!dayDoc(pid, d)?.filledAt;
 const onTime = (pid, d) => { const f = dayDoc(pid, d)?.filledAt; return !!f && f <= parse(d).getTime() + 26 * 3600e3; };
 const weeksNeeded = h => h.weeks || rules().weeks;
+const mastered = () => `<span class="master">${L('VAST', 'MASTERED')}</span>`;
+
+function setLang(l) {
+  lang = l === 'en' ? 'en' : 'nl';
+  LS.set('lang', lang);
+  document.documentElement.lang = lang;
+  if (S.code && S.me && S.data?.people[S.me] && S.data.people[S.me].lang !== lang) put([S.code, 'people', S.me], { lang });
+  render();
+}
+const langToggle = () => `<div class="langs seg" role="group" aria-label="Taal / Language">${[['nl', 'Nederlands'], ['en', 'English']].map(([k, v]) => `<button data-act="lang" data-l="${k}" aria-pressed="${lang === k}">${v}</button>`).join('')}</div>`;
 
 /* ---------- rules of the game ---------- */
 // One habit in one week (Monday to Sunday). A partial week (habit started mid-week) needs proportionally fewer days.
@@ -215,7 +235,7 @@ function put(path, data) {
     else S.data[col][id] = deepMerge(S.data[col][id] || { id }, data);
   }
   if (S.screen === 'main') scheduleRender();
-  return Promise.resolve(S.store.set(path, data)).catch(e => toast('Opslaan mislukt: ' + (e.code || e.message)));
+  return Promise.resolve(S.store.set(path, data)).catch(e => toast(L('Opslaan mislukt: ', 'Could not save: ') + (e.code || e.message)));
 }
 const setDay = (pid, d, data) => put([S.code, 'days', dayKey(d, pid)], { date: d, pid, updated: Date.now(), ...data });
 
@@ -260,7 +280,7 @@ function confetti(colors, n = 140) {
 let toastTimer;
 function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms); }
 const modalQueue = [];
-// Celebrations can arrive together (a habit fixed and a week missed): they wait their turn instead of replacing each other.
+// Celebrations can arrive together (a habit mastered and a week missed): they wait their turn instead of replacing each other.
 function modal(html, queue = false) { if (queue && modalOpen()) { modalQueue.push(html); return; } $('#modalBox').innerHTML = html; $('#modal').classList.remove('hidden'); const f = $('#modalBox').querySelector('input,button'); f?.focus({ preventScroll: true }); }
 function closeModal() { $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; if (modalQueue.length) { setTimeout(() => modal(modalQueue.shift()), 150); return; } if (S.pending) render(); }
 const modalOpen = () => !$('#modal').classList.contains('hidden');
@@ -272,9 +292,10 @@ const appBase = () => (CFG.appUrl || (location.origin + location.pathname)).repl
 const inviteLink = () => `${appBase()}#j=${S.code}`;
 
 function boot() {
+  document.documentElement.lang = lang;
   S.store = DEMO ? memoryStore() : firestoreStore();
   const h = parseHash();
-  const saved = LS.get(DEMO ? 'demoId' : 'id');
+  const saved = LS.get('id');
   if (saved?.code && saved?.me) { S.code = saved.code; S.me = saved.me; }
   else if (h.j && h.p) { S.code = h.j; S.me = h.p; remember(); }
   else if (h.j) { S.code = h.j; S.me = null; }
@@ -282,32 +303,34 @@ function boot() {
   if (S.code) connect(); else { S.screen = 'welcome'; render(); }
   if (STANDALONE && location.hash) history.replaceState(null, '', location.pathname + location.search);
 }
-function remember() { if (S.code && S.me) LS.set(DEMO ? 'demoId' : 'id', { code: S.code, me: S.me }); }
+function remember() { if (S.code && S.me) LS.set('id', { code: S.code, me: S.me }); }
 function connect() {
   S.screen = 'loading'; render();
   S.unsub?.();
   S.unsub = S.store.watch(S.code, data => {
     S.data = data;
-    if (!data.couple) { S.screen = 'welcome'; S.ob = { error: 'Deze uitnodiging werkt niet (meer). Vraag een nieuwe link of begin opnieuw.' }; S.unsub?.(); S.code = null; S.me = null; render(); return; }
+    if (!data.couple) { S.screen = 'welcome'; S.ob = { error: 'invite' }; S.unsub?.(); S.code = null; S.me = null; render(); return; }
     if (!S.me || !data.people[S.me]) { if (!['join', 'create', 'pick', 'invite', 'install'].includes(S.screen)) { S.me = null; S.screen = 'join'; } scheduleRender(); return; }
+    const mine = data.people[S.me];
+    if (mine.lang && mine.lang !== lang) { lang = mine.lang; LS.set('lang', lang); document.documentElement.lang = lang; }
     if (['loading', 'join'].includes(S.screen)) S.screen = 'main';
     if (S.screen === 'main') afterData();
     scheduleRender();
   }, err => {
     console.warn(err);
-    toast(err?.code === 'permission-denied' ? 'Geen toegang tot de gegevens (regels in Firebase?)' : 'Geen verbinding. Wijzigingen worden bewaard tot je weer online bent.', 4000);
+    toast(err?.code === 'permission-denied' ? L('Geen toegang tot de gegevens (regels in Firebase?)', 'No access to the data (Firebase rules?)') : L('Geen verbinding. Wijzigingen worden bewaard tot je weer online bent.', 'No connection. Changes are kept until you are back online.'), 4000);
   });
 }
 let synced = false;
 function afterData() {
+  const p = D().people[S.me];
+  if (p && !p.lang) put([S.code, 'people', S.me], { lang });
   checkMastery();
   checkCheers();
   if (!S.checkedFails) { S.checkedFails = true; setTimeout(checkFails, 600); }
   if (N) {
-    const p = D().people[S.me];
     if (!synced) { synced = true; syncNative(); requestSteps(today()); }
     if (filled(S.me, today())) try { N.markFilled(today()); } catch { }
-    void p;
   }
 }
 function scheduleRender() {
@@ -367,12 +390,12 @@ function checkMastery() {
   }
 }
 function celebrateMastery(h) {
-  const mine = h.pid === S.me;
+  const mine = h.pid === S.me, wk = weeksNeeded(h);
   Sound.play('unlock'); buzz(60); confetti([color(h.pid), '#2F9E44', '#F59F00', '#ffffff'], 220);
-  modal(`<div class="big">🏆</div><h3 style="text-align:center;margin-top:10px">${mine ? 'Gewoonte vast!' : `${esc(nameOf(h.pid))} heeft een gewoonte vast!`}</h3>
-    <p style="text-align:center">“${esc(h.title)}” is ${weeksNeeded(h)} weken op rij gelukt.${mine ? ' Er is een plek vrij voor een nieuwe habit.' : ''}</p>
-    ${mine ? '<button class="btn good" data-act="addHabit">Kies een nieuwe habit</button>' : ''}
-    <button class="btn ghost" data-act="close">${mine ? 'Later' : 'Mooi!'}</button>`, true);
+  modal(`<div class="big">🏆</div><h3 style="text-align:center;margin-top:10px">${mine ? L('Gewoonte vast!', 'Habit mastered!') : esc(nameOf(h.pid)) + L(' heeft een gewoonte vast!', ' mastered a habit!')}</h3>
+    <p style="text-align:center">“${esc(h.title)}” ${L(`is ${wk} weken op rij gelukt.`, `worked ${wk} weeks in a row.`)}${mine ? L(' Er is een plek vrij voor een nieuwe habit.', ' There is room for a new habit.') : ''}</p>
+    ${mine ? `<button class="btn good" data-act="addHabit">${L('Kies een nieuwe habit', 'Choose a new habit')}</button>` : ''}
+    <button class="btn ghost" data-act="close">${mine ? L('Later', 'Later') : L('Mooi!', 'Nice!')}</button>`, true);
 }
 function checkCheers() {
   const seen = LS.get('seenCheer', Date.now() - 864e5);
@@ -380,7 +403,7 @@ function checkCheers() {
   if (!fresh.length) return;
   LS.set('seenCheer', fresh[fresh.length - 1].ts);
   const c = fresh[fresh.length - 1];
-  setTimeout(() => { Sound.play('cheer'); buzz(40); confetti([color(c.from), '#ffffff', '#F59F00'], 90); toast(`${nameOf(c.from)} geeft je een high five!`, 3500); }, 500);
+  setTimeout(() => { Sound.play('cheer'); buzz(40); confetti([color(c.from), '#ffffff', '#F59F00'], 90); toast(nameOf(c.from) + L(' geeft je een high five!', ' sends you a high five!'), 3500); }, 500);
 }
 function checkFails() {
   if (S.screen !== 'main') return;
@@ -390,11 +413,11 @@ function checkFails() {
   items.forEach(i => seen.add(i.key)); LS.set('seenFails', [...seen]);
   Sound.play('fail'); buzz(200);
   const total = items.reduce((s, i) => s + i.amt, 0);
-  modal(`<h3>Week niet gehaald</h3>
-    <p class="muted">Dit ging vorige week mis. Je reeks begint weer bij nul.</p>
-    <div class="list">${items.map(i => `<div class="litem" style="background:var(--badbg)"><span class="t">${esc(i.habit)}<div class="small muted">week t/m ${esc(dayName(i.d, { day: 'numeric', month: 'short' }))}</div></span><b style="color:var(--bad)">${i.misses}× gemist</b></div>`).join('')}</div>
-    <p style="font-weight:800;margin-top:14px">Strafpot: <span style="color:var(--bad)">+${euro(total)}</span></p>
-    <button class="btn" data-act="close">Deze week beter</button>`, true);
+  modal(`<h3>${L('Week niet gehaald', 'Week missed')}</h3>
+    <p class="muted">${L('Dit ging vorige week mis. Je reeks begint weer bij nul.', 'This went wrong last week. Your streak starts again from zero.')}</p>
+    <div class="list">${items.map(i => `<div class="litem" style="background:var(--badbg)"><span class="t">${esc(i.habit)}<div class="small muted">${L('week t/m', 'week ending')} ${esc(shortDate(i.d))}</div></span><b style="color:var(--bad)">${i.misses}× ${L('gemist', 'missed')}</b></div>`).join('')}</div>
+    <p style="font-weight:800;margin-top:14px">${L('Strafpot', 'Penalty pot')}: <span style="color:var(--bad)">+${euro(total)}</span></p>
+    <button class="btn" data-act="close">${L('Deze week beter', 'Better this week')}</button>`, true);
 }
 
 /* ---------- views ---------- */
@@ -402,11 +425,11 @@ function render() {
   S.pending = false;
   const scr = S.screen;
   let html = '';
-  if (scr === 'loading') html = '<div class="loading">Koelkast laden…</div>';
+  if (scr === 'loading') html = '<div class="loading">Koelkast…</div>';
   else if (scr === 'welcome') html = viewWelcome();
   else if (scr === 'create') html = viewCreate();
   else if (scr === 'joinCode') html = viewJoinCode();
-  else if (scr === 'join') html = S.data ? viewJoin() : '<div class="loading">Uitnodiging openen…</div>';
+  else if (scr === 'join') html = S.data ? viewJoin() : `<div class="loading">${L('Uitnodiging openen…', 'Opening invite…')}</div>`;
   else if (scr === 'pick') html = viewPick();
   else if (scr === 'invite') html = viewInvite();
   else if (scr === 'install') html = viewInstall();
@@ -414,112 +437,113 @@ function render() {
   app.innerHTML = html;
   const main = scr === 'main';
   $('#nav').classList.toggle('hidden', !main);
+  const labels = { today: L('Vandaag', 'Today'), month: L('Maand', 'Month'), progress: L('Voortgang', 'Progress'), settings: L('Instellingen', 'Settings') };
+  document.querySelectorAll('#nav [data-t]').forEach(sp => { sp.textContent = labels[sp.dataset.t]; });
   document.querySelectorAll('#nav [data-go]').forEach(b => { if (b.dataset.go === S.view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   if (main && D().people[S.me]) document.documentElement.style.setProperty('--me', color(S.me));
 }
-const demoBanner = () => DEMO ? `<div class="banner info"><span><b>Demo</b> met voorbeeldgegevens. Er wordt niets opgeslagen.</span></div>` : '';
+const demoBanner = () => DEMO ? `<div class="banner info"><span><b>Demo</b> ${L('met voorbeeldgegevens. Er wordt niets opgeslagen.', 'with sample data. Nothing is saved.')}</span></div>` : '';
 
 function viewWelcome() {
-  return `<div class="welcome">${FRIDGE}
+  return `<div class="welcome">${langToggle()}${FRIDGE}
     <h1>Koelkast</h1>
-    <p>Jullie A4'tje van de koelkast, maar dan live op allebei jullie telefoons.</p>
-    ${S.ob.error ? `<div class="banner bad">${esc(S.ob.error)}</div>` : ''}
-    <button class="btn" data-act="obCreate">Nieuw beginnen</button>
-    <button class="btn ghost" data-act="obJoinCode">Ik heb een uitnodiging</button>
+    <p>${L("Jullie A4'tje van de koelkast, maar dan live op allebei jullie telefoons.", 'Your habit sheet from the fridge, now live on both your phones.')}</p>
+    ${S.ob.error ? `<div class="banner bad">${L('Deze uitnodiging werkt niet (meer). Vraag een nieuwe link of begin opnieuw.', 'This invite does not work (any more). Ask for a new link or start fresh.')}</div>` : ''}
+    <button class="btn" data-act="obCreate">${L('Nieuw beginnen', 'Start fresh')}</button>
+    <button class="btn ghost" data-act="obJoinCode">${L('Ik heb een uitnodiging', 'I have an invite')}</button>
   </div>`;
 }
-function swatches(sel, taken) {
-  return `<div class="swatches">${COLORS.map(c => `<button type="button" style="--c:${c}${taken === c ? ';opacity:.25' : ''}" data-act="pickColor" data-c="${c}" aria-label="Kleur ${c}" aria-pressed="${c === sel}" ${taken === c ? 'disabled' : ''}></button>`).join('')}</div>`;
+function swatches(sel, taken, act = 'pickColor') {
+  return `<div class="swatches">${COLORS.map(c => `<button type="button" style="--c:${c}${taken === c ? ';opacity:.25' : ''}" data-act="${act}" data-c="${c}" aria-label="${L('Kleur', 'Colour')} ${c}" aria-pressed="${c === sel}" ${taken === c ? 'disabled' : ''}></button>`).join('')}</div>`;
 }
 function viewCreate() {
   const ob = S.ob; ob.color = ob.color || COLORS[0];
-  return `<div class="welcome"><h1 style="font-size:32px">Hoi! Wie ben jij?</h1>
-    <label class="field"><span>Je naam</span><input class="inp" id="ob-name" maxlength="24" autocomplete="given-name" value="${esc(ob.name || '')}"></label>
-    <div class="field"><span>Jouw kleur</span>${swatches(ob.color)}</div>
-    <button class="btn" data-act="obCreateGo">Verder</button>
-    <button class="btn ghost" data-act="obBack">Terug</button></div>`;
+  return `<div class="welcome"><h1 style="font-size:32px">${L('Hoi! Wie ben jij?', 'Hi! Who are you?')}</h1>
+    <label class="field"><span>${L('Je naam', 'Your name')}</span><input class="inp" id="ob-name" maxlength="24" autocomplete="given-name" value="${esc(ob.name || '')}"></label>
+    <div class="field"><span>${L('Jouw kleur', 'Your colour')}</span>${swatches(ob.color)}</div>
+    <button class="btn" data-act="obCreateGo">${L('Verder', 'Next')}</button>
+    <button class="btn ghost" data-act="obBack">${L('Terug', 'Back')}</button></div>`;
 }
 function viewJoinCode() {
-  return `<div class="welcome"><h1 style="font-size:32px">Uitnodiging</h1>
-    <p>Plak de link die je partner je stuurde.</p>
-    <label class="field"><span>Link of code</span><input class="inp" id="ob-code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…#j=…"></label>
-    <button class="btn" data-act="obJoinCodeGo">Openen</button>
-    <button class="btn ghost" data-act="obBack">Terug</button></div>`;
+  return `<div class="welcome"><h1 style="font-size:32px">${L('Uitnodiging', 'Invite')}</h1>
+    <p>${L('Plak de link die je partner je stuurde.', 'Paste the link your partner sent you.')}</p>
+    <label class="field"><span>${L('Link of code', 'Link or code')}</span><input class="inp" id="ob-code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…#j=…"></label>
+    <button class="btn" data-act="obJoinCodeGo">${L('Openen', 'Open')}</button>
+    <button class="btn ghost" data-act="obBack">${L('Terug', 'Back')}</button></div>`;
 }
 function viewJoin() {
   const ppl = people(); const ob = S.ob;
   const taken = ppl[0]?.color;
   ob.color = ob.color || COLORS.find(c => c !== taken);
-  return `<div class="welcome"><h1 style="font-size:32px">Welkom bij jullie Koelkast</h1>
-    ${ppl.length ? `<p>${ppl.map(p => esc(p.name)).join(' en ')} ${ppl.length === 1 ? 'nodigt je uit' : 'zit hier al'}.</p>` : ''}
-    ${ppl.length >= 1 ? `<div class="list">${ppl.map(p => `<button class="litem" data-act="obIam" data-p="${p.id}"><span class="avatar" style="--pc:${p.color}">${esc(initial(p.name))}</span><span class="t">Ik ben ${esc(p.name)}</span>${I.right.replace('<svg', '<svg width="20" height="20"')}</button>`).join('')}</div>` : ''}
-    ${ppl.length < 2 ? `<h2 class="sec" style="margin-bottom:0">${ppl.length ? 'Of: ik ben nieuw' : 'Wie ben jij?'}</h2>
-      <label class="field"><span>Je naam</span><input class="inp" id="ob-name" maxlength="24" autocomplete="given-name" value="${esc(ob.name || '')}"></label>
-      <div class="field"><span>Jouw kleur</span>${swatches(ob.color, taken)}</div>
-      <button class="btn" data-act="obJoinGo">Meedoen</button>` : ''}
+  const names = ppl.map(p => esc(p.name)).join(L(' en ', ' and '));
+  return `<div class="welcome">${langToggle()}<h1 style="font-size:32px">${L('Welkom bij jullie Koelkast', 'Welcome to your Koelkast')}</h1>
+    ${ppl.length ? `<p>${names} ${ppl.length === 1 ? L('nodigt je uit om samen habits bij te houden.', 'invites you to track habits together.') : L('zitten hier al.', 'are already here.')}</p>` : ''}
+    ${ppl.length >= 1 ? `<div class="list">${ppl.map(p => `<button class="litem" data-act="obIam" data-p="${p.id}"><span class="avatar" style="--pc:${p.color}">${esc(initial(p.name))}</span><span class="t">${L('Ik ben', "I'm")} ${esc(p.name)}</span>${I.right.replace('<svg', '<svg width="20" height="20"')}</button>`).join('')}</div>` : ''}
+    ${ppl.length < 2 ? `<h2 class="sec" style="margin-bottom:0">${ppl.length ? L('Of: ik ben nieuw', "Or: I'm new here") : L('Wie ben jij?', 'Who are you?')}</h2>
+      <label class="field"><span>${L('Je naam', 'Your name')}</span><input class="inp" id="ob-name" maxlength="24" autocomplete="given-name" value="${esc(ob.name || '')}"></label>
+      <div class="field"><span>${L('Jouw kleur', 'Your colour')}</span>${swatches(ob.color, taken)}</div>
+      <button class="btn" data-act="obJoinGo">${L('Meedoen', 'Join')}</button>` : ''}
   </div>`;
 }
 function viewPick() {
-  const ob = S.ob; ob.sel = ob.sel || []; const max = rules().startSlots;
-  const pc = color(S.me);
-  return `<div class="welcome" style="--pc:${pc}"><h1 style="font-size:32px">Kies je eerste habits</h1>
-    <p>Begin met ${max}. Haal je een habit ${rules().weeks} weken op rij, dan mag er een nieuwe bij.</p>
-    <div class="sugg">${SUGGEST.map((s, i) => `<button data-act="obSugg" data-i="${i}" aria-pressed="${ob.sel.includes(i)}">${esc(s.t)}</button>`).join('')}</div>
-    <label class="field"><span>Of typ je eigen habit</span><input class="inp" id="ob-own" maxlength="40" placeholder="Bijvoorbeeld: 20 minuten wandelen"></label>
-    <p class="small muted" style="text-align:left">Gekozen: ${ob.sel.length}/${max}. Hoe vaak per week verander je later in Instellingen.</p>
-    <button class="btn pc" data-act="obPickGo">Verder</button></div>`;
+  const ob = S.ob; ob.sel = ob.sel || []; const max = rules().startSlots, wk = rules().weeks;
+  return `<div class="welcome" style="--pc:${color(S.me)}"><h1 style="font-size:32px">${L('Kies je eerste habits', 'Choose your first habits')}</h1>
+    <p>${L(`Begin met ${max}. Haal je een habit ${wk} weken op rij, dan mag er een nieuwe bij.`, `Start with ${max}. Keep a habit up ${wk} weeks in a row and you can add a new one.`)}</p>
+    <div class="sugg">${SUGGEST.map((s, i) => `<button data-act="obSugg" data-i="${i}" aria-pressed="${ob.sel.includes(i)}">${esc(sTitle(s))}</button>`).join('')}</div>
+    <label class="field"><span>${L('Of typ je eigen habit', 'Or type your own habit')}</span><input class="inp" id="ob-own" maxlength="40" placeholder="${L('Bijvoorbeeld: 20 minuten wandelen', 'For example: walk for 20 minutes')}"></label>
+    <p class="small muted" style="text-align:left">${L('Gekozen', 'Chosen')}: ${ob.sel.length}/${max}. ${L('Hoe vaak per week verander je later in Instellingen.', 'You can set how often per week later in Settings.')}</p>
+    <button class="btn pc" data-act="obPickGo">${L('Verder', 'Next')}</button></div>`;
 }
 function viewInvite() {
-  return `<div class="welcome">${FRIDGE}<h1 style="font-size:32px">Nodig je partner uit</h1>
-    <p>Stuur deze link. Op een iPhone opent de link in Safari; daarna zet je partner de app op het beginscherm.</p>
+  return `<div class="welcome">${FRIDGE}<h1 style="font-size:32px">${L('Nodig je partner uit', 'Invite your partner')}</h1>
+    <p>${L('Stuur deze link. Op een iPhone opent de link in Safari; daarna zet je partner de app op het beginscherm.', 'Send this link. On an iPhone it opens in Safari; then your partner adds the app to the home screen.')}</p>
     <code class="u">${esc(inviteLink())}</code>
-    <button class="btn" data-act="share">${I.share} Link delen</button>
-    <button class="btn ghost" data-act="copyLink">Link kopiëren</button>
-    <button class="btn ghost" data-act="obDone">Later, eerst zelf beginnen</button></div>`;
+    <button class="btn" data-act="share">${I.share} ${L('Link delen', 'Share link')}</button>
+    <button class="btn ghost" data-act="copyLink">${L('Link kopiëren', 'Copy link')}</button>
+    <button class="btn ghost" data-act="obDone">${L('Later, eerst zelf beginnen', 'Later, start on my own first')}</button></div>`;
 }
 function viewInstall() {
-  return `<div class="welcome"><h1 style="font-size:32px">Zet Koelkast op je beginscherm</h1>
+  return `<div class="welcome"><h1 style="font-size:32px">${L('Zet Koelkast op je beginscherm', 'Add Koelkast to your home screen')}</h1>
     <ol style="text-align:left;font-weight:700;line-height:1.6">
-      <li>Tik onderin Safari op <b>Deel</b> (vierkantje met pijl omhoog).</li>
-      <li>Kies <b>Zet op beginscherm</b> en tik op <b>Voeg toe</b>.</li>
-      <li>Open Koelkast voortaan via het nieuwe icoon.</li></ol>
-    <p class="small">Vraagt de app daar toch om een uitnodiging? Plak dan deze link (hij staat al op je klembord):</p>
+      ${L('<li>Tik onderin Safari op <b>Deel</b> (vierkantje met pijl omhoog).</li><li>Kies <b>Zet op beginscherm</b> en tik op <b>Voeg toe</b>.</li><li>Open Koelkast voortaan via het nieuwe icoon.</li>',
+          '<li>In Safari, tap <b>Share</b> (the square with an arrow pointing up).</li><li>Choose <b>Add to Home Screen</b> and tap <b>Add</b>.</li><li>From now on, open Koelkast with the new icon.</li>')}</ol>
+    <p class="small">${L('Vraagt de app daar toch om een uitnodiging? Plak dan deze link (hij staat al op je klembord):', 'If the app asks for an invite there, paste this link (it is already on your clipboard):')}</p>
     <code class="u">${esc(`${inviteLink()}&p=${S.me}`)}</code>
-    <button class="btn" data-act="obDone">Begrepen</button></div>`;
+    <button class="btn" data-act="obDone">${L('Begrepen', 'Got it')}</button></div>`;
 }
 
 function topDate() {
   const d = S.date, t = today();
-  const title = d === t ? 'Vandaag' : d === addDays(t, -1) ? 'Gisteren' : dayName(d, { weekday: 'long' });
+  const title = d === t ? L('Vandaag', 'Today') : d === addDays(t, -1) ? L('Gisteren', 'Yesterday') : dayName(d, { weekday: 'long' });
   return `<div class="top"><div class="grow"><h1>${esc(title)}</h1><div class="muted small">${esc(dayName(d))}</div></div>
-    <button class="iconbtn" data-act="day" data-n="-1" aria-label="Vorige dag">${I.left}</button>
-    <button class="iconbtn" data-act="day" data-n="1" aria-label="Volgende dag" ${d >= t ? 'disabled' : ''}>${I.right}</button></div>`;
+    <button class="iconbtn" data-act="day" data-n="-1" aria-label="${L('Vorige dag', 'Previous day')}">${I.left}</button>
+    <button class="iconbtn" data-act="day" data-n="1" aria-label="${L('Volgende dag', 'Next day')}" ${d >= t ? 'disabled' : ''}>${I.right}</button></div>`;
 }
 function viewToday() {
   const me = S.me, d = S.date, t = today(), y = addDays(t, -1), partner = partnerOf(me);
   let banners = demoBanner();
-  if (IOS && !STANDALONE && !N) banners += `<div class="banner info"><span>Tip: zet Koelkast op je beginscherm. Tik op <b>Deel</b> en dan <b>Zet op beginscherm</b>.</span></div>`;
+  if (IOS && !STANDALONE && !N) banners += `<div class="banner info"><span>${L('Tip: zet Koelkast op je beginscherm. Tik op <b>Deel</b> en dan <b>Zet op beginscherm</b>.', 'Tip: add Koelkast to your home screen. Tap <b>Share</b>, then <b>Add to Home Screen</b>.')}</span></div>`;
   if (d === t && y >= joinDate(me) && habitsOf(me, y).length && !filled(me, y)) {
-    banners += `<div class="banner bad"><span><b>Gisteren niet ingevuld.</b> Dat kost ${euro(rules().potUnfilled)} in de strafpot. Vul je habits alsnog in, dan tellen ze wel mee voor je week.</span><button class="btn sm" style="background:var(--bad);color:#fff" data-act="goto" data-d="${y}">Invullen</button></div>`;
+    banners += `<div class="banner bad"><span><b>${L('Gisteren niet ingevuld.', 'Yesterday not filled in.')}</b> ${L(`Dat kost ${euro(rules().potUnfilled)} in de strafpot. Vul je habits alsnog in, dan tellen ze wel mee voor je week.`, `That costs ${euro(rules().potUnfilled)} in the penalty pot. Fill in your habits anyway so they still count for your week.`)}</span><button class="btn sm" style="background:var(--bad);color:#fff" data-act="goto" data-d="${y}">${L('Invullen', 'Fill in')}</button></div>`;
   }
   const cards = personCard(me, true) + (partner ? personCard(partner.id, false) : inviteCard());
   return topDate() + banners + `<div class="grid2">${cards}</div>`;
 }
 function inviteCard() {
-  return `<section class="card"><h3 style="font-size:20px">Nog alleen jij</h3>
-    <p class="muted" style="margin:6px 0 0">Nodig je partner uit, dan zien jullie elkaars dag hier live.</p>
-    <button class="btn" data-act="share">${I.share} Uitnodiging delen</button><button class="btn ghost" data-act="copyLink">Link kopiëren</button></section>`;
+  return `<section class="card"><h3 style="font-size:20px">${L('Nog alleen jij', 'Just you so far')}</h3>
+    <p class="muted" style="margin:6px 0 0">${L('Nodig je partner uit, dan zien jullie elkaars dag hier live.', "Invite your partner and you'll see each other's day here, live.")}</p>
+    <button class="btn" data-act="share">${I.share} ${L('Uitnodiging delen', 'Share invite')}</button><button class="btn ghost" data-act="copyLink">${L('Link kopiëren', 'Copy link')}</button></section>`;
 }
 function habitRow(h, d, editable) {
   const done = isDone(h, d), t = today();
   const w = weekEval(h, monday(d), t), st = streakWeeks(h);
   let sub = '';
   if (!w.skip) {
-    if (w.status === 'success') sub = `<span class="good">Week gehaald</span> · ${w.done}×`;
-    else if (w.status === 'fail' || w.status === 'impossible') sub = `<span class="bad">Week niet gehaald</span> · ${w.done}/${w.needed}`;
-    else sub = `<b>${w.done}/${w.needed}</b> deze week`;
+    if (w.status === 'success') sub = `<span class="good">${L('Week gehaald', 'Week done')}</span> · ${w.done}×`;
+    else if (w.status === 'fail' || w.status === 'impossible') sub = `<span class="bad">${L('Week niet gehaald', 'Week missed')}</span> · ${w.done}/${w.needed}`;
+    else sub = `<b>${w.done}/${w.needed}</b> ${L('deze week', 'this week')}`;
   }
-  sub += h.masteredOn ? '' : ` · ${st.withCurrent}/${weeksNeeded(h)} weken op rij`;
+  sub += h.masteredOn ? '' : ` · ${st.withCurrent}/${weeksNeeded(h)} ${L('weken op rij', 'weeks in a row')}`;
   const mon = monday(d);
   const dots = Array.from({ length: 7 }, (_, i) => {
     const x = addDays(mon, i); const appl = x >= h.created && (!h.archived || h.archived > x);
@@ -527,7 +551,7 @@ function habitRow(h, d, editable) {
     const cls = !appl ? '' : isDone(h, x) ? 'd' : past ? 'm' : '';
     return `<i class="${cls}${x === d ? ' t' : ''}"></i>`;
   }).join('');
-  const inner = `<span class="chk">${I.check}</span><span style="flex:1;min-width:0"><div class="t">${esc(h.title)}${h.masteredOn ? '<span class="master">VAST</span>' : ''}</div><div class="s">${sub}</div></span><span class="week" aria-hidden="true">${dots}</span>`;
+  const inner = `<span class="chk">${I.check}</span><span style="flex:1;min-width:0"><div class="t">${esc(h.title)}${h.masteredOn ? mastered() : ''}</div><div class="s">${sub}</div></span><span class="week" aria-hidden="true">${dots}</span>`;
   return editable
     ? `<button class="habit${done ? ' done' : ''}" data-act="toggle" data-h="${h.id}" aria-pressed="${done}">${inner}</button>`
     : `<div class="habit ro${done ? ' done' : ''}">${inner}</div>`;
@@ -537,37 +561,36 @@ function personCard(pid, editable) {
   const hs = habitsOf(pid, d), day = dayDoc(pid, d) || {};
   const isF = !!day.filledAt, doneN = hs.filter(h => isDone(h, d)).length;
   const lvl = levelOf(xpOf(pid)), streak = fillStreak(pid);
-  const pill = isF ? `<span class="pill ok">Ingevuld</span>` : d < t ? `<span class="pill no">Niet ingevuld</span>` : `<span class="pill todo">Nog invullen</span>`;
+  const pill = isF ? `<span class="pill ok">${L('Ingevuld', 'Done')}</span>` : d < t ? `<span class="pill no">${L('Niet ingevuld', 'Missed')}</span>` : `<span class="pill todo">${L('Nog invullen', 'To do')}</span>`;
   const goal = p.stepGoal || 8000, pct = Math.min(100, Math.round((day.steps || 0) / goal * 100));
-  const wv = day.weight != null ? String(day.weight).replace('.', ',') : '';
   let metrics;
   if (editable) {
     const hs2 = !N || S.health === 'unavailable' ? '' : (S.health === 'denied' || S.health === 'needs_permission')
-      ? `<button class="linkbtn" data-act="healthPerm">Stappen automatisch ophalen</button>`
-      : `<button class="linkbtn" data-act="steps">Vernieuw uit Samsung Health</button>`;
+      ? `<button class="linkbtn" data-act="healthPerm">${L('Stappen automatisch ophalen', 'Get steps automatically')}</button>`
+      : `<button class="linkbtn" data-act="steps">${L('Vernieuw uit Samsung Health', 'Refresh from Samsung Health')}</button>`;
     metrics = `<div class="metrics">
-      <div class="metric"><label for="w-in">Gewicht</label><div class="row" style="gap:4px"><input id="w-in" data-chg="weight" inputmode="decimal" enterkeyhint="done" placeholder="–" value="${esc(wv)}" autocomplete="off"><span class="unit">kg</span></div></div>
-      <div class="metric"><label for="s-in">Stappen</label><input id="s-in" data-chg="steps" inputmode="numeric" enterkeyhint="done" placeholder="–" value="${day.steps ?? ''}" autocomplete="off"><div class="bar"><i style="width:${pct}%"></i></div>${hs2}</div></div>`;
+      <div class="metric"><label for="w-in">${L('Gewicht', 'Weight')}</label><div class="row" style="gap:4px"><input id="w-in" data-chg="weight" inputmode="decimal" enterkeyhint="done" placeholder="–" value="${esc(decIn(day.weight))}" autocomplete="off"><span class="unit">kg</span></div></div>
+      <div class="metric"><label for="s-in">${L('Stappen', 'Steps')}</label><input id="s-in" data-chg="steps" inputmode="numeric" enterkeyhint="done" placeholder="–" value="${day.steps ?? ''}" autocomplete="off"><div class="bar"><i style="width:${pct}%"></i></div>${hs2}</div></div>`;
   } else {
     metrics = `<div class="metrics">
-      <div class="metric"><label>Gewicht</label><div class="v">${num(day.weight, 1)} <span class="unit">kg</span></div></div>
-      <div class="metric"><label>Stappen</label><div class="v">${num(day.steps)}</div><div class="bar"><i style="width:${pct}%"></i></div></div></div>`;
+      <div class="metric"><label>${L('Gewicht', 'Weight')}</label><div class="v">${num(day.weight, 1)} <span class="unit">kg</span></div></div>
+      <div class="metric"><label>${L('Stappen', 'Steps')}</label><div class="v">${num(day.steps)}</div><div class="bar"><i style="width:${pct}%"></i></div></div></div>`;
   }
   let foot = '';
   if (editable) {
-    foot = isF ? `<p class="muted small" style="text-align:center;margin:12px 0 0">Afgerond om ${clock(day.filledAt)}. Aanpassen kan nog steeds.</p>`
-      : `<button class="btn pc" data-act="finish">Dag afronden · ${doneN}/${hs.length}</button>`;
+    foot = isF ? `<p class="muted small" style="text-align:center;margin:12px 0 0">${L(`Afgerond om ${clock(day.filledAt)}. Aanpassen kan nog steeds.`, `Finished at ${clock(day.filledAt)}. You can still make changes.`)}</p>`
+      : `<button class="btn pc" data-act="finish">${L('Dag afronden', 'Finish day')} · ${doneN}/${hs.length}</button>`;
   } else if (d === t) {
     const sent = D().cheers.some(c => c.from === S.me && c.to === pid && c.date === t);
-    foot = `<button class="btn ghost" data-act="cheer" ${sent ? 'disabled' : ''}>${I.hand} ${sent ? 'High five gestuurd' : 'High five sturen'}</button>`;
+    foot = `<button class="btn ghost" data-act="cheer" ${sent ? 'disabled' : ''}>${I.hand} ${sent ? L('High five gestuurd', 'High five sent') : L('High five sturen', 'Send a high five')}</button>`;
   }
   const empty = editable
-    ? `<div class="lock">${I.plus}<span>Nog geen habits. <button class="linkbtn" data-act="addHabit">Kies je eerste habit</button></span></div>`
-    : `<p class="muted small">Nog geen habits gekozen.</p>`;
+    ? `<div class="lock">${I.plus}<span>${L('Nog geen habits.', 'No habits yet.')} <button class="linkbtn" data-act="addHabit">${L('Kies je eerste habit', 'Choose your first habit')}</button></span></div>`
+    : `<p class="muted small">${L('Nog geen habits gekozen.', 'No habits chosen yet.')}</p>`;
   return `<section class="card person" id="card-${pid}" style="--pc:${p.color}">
     <div class="chead"><span class="avatar">${esc(initial(p.name))}</span>
-      <div style="flex:1;min-width:0"><div class="name">${esc(editable ? p.name + ' (jij)' : p.name)}</div>
-      <div class="sub">Niveau ${lvl.lvl}${streak ? ` · <span class="flame">${I.flame}${streak}</span> ${streak === 1 ? 'dag' : 'dagen'} op rij` : ''}</div></div>${pill}</div>
+      <div style="flex:1;min-width:0"><div class="name">${esc(p.name)}${editable ? L(' (jij)', ' (you)') : ''}</div>
+      <div class="sub">${L('Niveau', 'Level')} ${lvl.lvl}${streak ? ` · <span class="flame">${I.flame}${streak}</span> ${streak === 1 ? L('dag op rij', 'day in a row') : L('dagen op rij', 'days in a row')}` : ''}</div></div>${pill}</div>
     <div class="habits">${hs.length ? hs.map(h => habitRow(h, d, editable)).join('') : empty}</div>
     ${metrics}${foot}</section>`;
 }
@@ -577,18 +600,18 @@ function viewMonth() {
   const ppl = people(), who = S.monthWho, shown = who === 'both' ? ppl : ppl.filter(p => p.id === who);
   const first = `${m}-01`, last = `${m}-${pad(days)}`;
   const cols = shown.map(p => ({ p, hs: Object.values(D().habits).filter(h => h.pid === p.id && h.created <= last && (!h.archived || h.archived > first)).sort(byOrder) }));
-  const seg = `<div class="seg" role="group" aria-label="Wie">${[{ id: 'both', name: 'Samen' }, ...ppl].map(p => `<button data-act="monthWho" data-w="${p.id}" aria-pressed="${who === p.id}">${esc(p.name)}</button>`).join('')}</div>`;
-  let head1 = '<tr><th></th>', head2 = '<tr><th style="text-align:left;padding-left:12px">Dag</th>';
+  const seg = `<div class="seg" role="group" aria-label="${L('Wie', 'Who')}">${[{ id: 'both', name: L('Samen', 'Both') }, ...ppl].map(p => `<button data-act="monthWho" data-w="${p.id}" aria-pressed="${who === p.id}">${esc(p.name)}</button>`).join('')}</div>`;
+  let head1 = '<tr><th></th>', head2 = `<tr><th style="text-align:left;padding-left:12px">${L('Dag', 'Day')}</th>`;
   for (const c of cols) {
     head1 += `<th class="pg sep" style="--pc:${c.p.color}" colspan="${c.hs.length + 2}">${esc(c.p.name)}</th>`;
-    head2 += `<th class="sep">kg</th><th>Stap</th>${c.hs.map(h => `<th title="${esc(h.title)}">${esc(h.title.length > 16 ? h.title.slice(0, 15) + '…' : h.title)}</th>`).join('')}`;
+    head2 += `<th class="sep">kg</th><th>${L('Stap', 'Steps')}</th>${c.hs.map(h => `<th title="${esc(h.title)}">${esc(h.title.length > 16 ? h.title.slice(0, 15) + '…' : h.title)}</th>`).join('')}`;
   }
   head1 += '</tr>'; head2 += '</tr>';
   let rows = '';
   const tot = cols.map(c => ({ done: c.hs.map(() => 0), poss: c.hs.map(() => 0), steps: [], w: null }));
   for (let i = 1; i <= days; i++) {
     const d = `${m}-${pad(i)}`, dow = parse(d).getDay();
-    let r = `<tr class="${d === t ? 'today' : ''}${dow === 0 || dow === 6 ? ' wkend' : ''}"><td class="day">${i}<small>${parse(d).toLocaleDateString(NL, { weekday: 'short' }).slice(0, 2)}</small></td>`;
+    let r = `<tr class="${d === t ? 'today' : ''}${dow === 0 || dow === 6 ? ' wkend' : ''}"><td class="day">${i}<small>${parse(d).toLocaleDateString(LOC(), { weekday: 'short' }).slice(0, 2)}</small></td>`;
     cols.forEach((c, ci) => {
       const day = dayDoc(c.p.id, d) || {};
       r += `<td class="sep num">${day.weight != null ? num(day.weight, 1) : ''}</td><td class="num">${day.steps != null ? (day.steps >= 1000 ? num(day.steps / 1000, 1) + 'k' : day.steps) : ''}</td>`;
@@ -604,17 +627,17 @@ function viewMonth() {
     });
     rows += r + '</tr>';
   }
-  let foot = '<tr><td class="day">Totaal</td>';
+  let foot = `<tr><td class="day">${L('Totaal', 'Total')}</td>`;
   cols.forEach((c, ci) => {
     const s = tot[ci].steps; foot += `<td class="sep num">${tot[ci].w != null ? num(tot[ci].w, 1) : ''}</td><td class="num">${s.length ? num(s.reduce((a, b) => a + b, 0) / s.length / 1000, 1) + 'k' : ''}</td>`;
     c.hs.forEach((h, hi) => { foot += `<td class="num">${tot[ci].done[hi]}/${tot[ci].poss[hi]}</td>`; });
   });
   foot += '</tr>';
-  return `<div class="top"><div class="grow"><h1>${esc(monthName(m))}</h1><div class="muted small">Jullie koelkastlijst</div></div>
-    <button class="iconbtn" data-act="month" data-n="-1" aria-label="Vorige maand">${I.left}</button>
-    <button class="iconbtn" data-act="month" data-n="1" aria-label="Volgende maand" ${m >= t.slice(0, 7) ? 'disabled' : ''}>${I.right}</button></div>
+  return `<div class="top"><div class="grow"><h1>${esc(monthName(m))}</h1><div class="muted small">${L('Jullie koelkastlijst', 'Your fridge sheet')}</div></div>
+    <button class="iconbtn" data-act="month" data-n="-1" aria-label="${L('Vorige maand', 'Previous month')}">${I.left}</button>
+    <button class="iconbtn" data-act="month" data-n="1" aria-label="${L('Volgende maand', 'Next month')}" ${m >= t.slice(0, 7) ? 'disabled' : ''}>${I.right}</button></div>
     ${seg}<div class="sheet"><table><thead>${head1}${head2}</thead><tbody>${rows}${foot}</tbody></table></div>
-    <p class="small muted">Gemiddelde stappen in de laatste rij; gewicht is de laatste meting van de maand.</p>`;
+    <p class="small muted">${L('Gemiddelde stappen in de laatste rij; gewicht is de laatste meting van de maand.', 'Average steps in the last row; weight is the last reading of the month.')}</p>`;
 }
 
 function viewProgress() {
@@ -625,181 +648,195 @@ function viewProgress() {
     const hs = currentHabits(p.id);
     const rowsH = hs.map(h => {
       const st = streakWeeks(h), need = weeksNeeded(h);
-      const segs = h.masteredOn ? '' : `<div class="segs">${Array.from({ length: need }, (_, i) => `<i class="${i < st.done ? 'on' : i < st.withCurrent ? 'on' : (i === st.done && st.cur && st.cur.status === 'open') ? 'cur' : ''}"></i>`).join('')}</div>`;
-      const last8 = st.weeks.slice(-8).map(w => `<i class="${w.status === 'success' ? 's' : (w.status === 'fail' || w.status === 'impossible') ? 'f' : 'o'}" title="Week van ${esc(dayName(w.mon, { day: 'numeric', month: 'short' }))}: ${w.done}/${w.needed}"></i>`).join('');
-      return `<div class="mrow"><div class="row"><b style="flex:1">${esc(h.title)}${h.masteredOn ? '<span class="master">VAST</span>' : ''}</b><span class="small muted">${h.perWeek}× per week</span></div>
-        ${h.masteredOn ? `<div class="small muted">Vast sinds ${esc(dayName(h.masteredOn, { day: 'numeric', month: 'long' }))}. Blijf hem bijhouden.</div>` : `<div class="small muted">${st.withCurrent} van ${need} weken op rij</div>`}${segs}
-        <div class="wkdots" aria-label="Laatste weken">${last8}</div></div>`;
-    }).join('') || '<p class="muted small">Nog geen habits.</p>';
+      const segs = h.masteredOn ? '' : `<div class="segs">${Array.from({ length: need }, (_, i) => `<i class="${i < st.withCurrent ? 'on' : (i === st.done && st.cur && st.cur.status === 'open') ? 'cur' : ''}"></i>`).join('')}</div>`;
+      const last8 = st.weeks.slice(-8).map(w => `<i class="${w.status === 'success' ? 's' : (w.status === 'fail' || w.status === 'impossible') ? 'f' : 'o'}" title="${L('Week van', 'Week of')} ${esc(shortDate(w.mon))}: ${w.done}/${w.needed}"></i>`).join('');
+      return `<div class="mrow"><div class="row"><b style="flex:1">${esc(h.title)}${h.masteredOn ? mastered() : ''}</b><span class="small muted">${h.perWeek}× ${L('per week', 'a week')}</span></div>
+        ${h.masteredOn ? `<div class="small muted">${L('Vast sinds', 'Mastered since')} ${esc(dayName(h.masteredOn, { day: 'numeric', month: 'long' }))}. ${L('Blijf hem bijhouden.', 'Keep it going.')}</div>` : `<div class="small muted">${L(`${st.withCurrent} van ${need} weken op rij`, `${st.withCurrent} of ${need} weeks in a row`)}</div>`}${segs}
+        <div class="wkdots" aria-label="${L('Laatste weken', 'Recent weeks')}">${last8}</div></div>`;
+    }).join('') || `<p class="muted small">${L('Nog geen habits.', 'No habits yet.')}</p>`;
     let slot = '';
     if (p.id === S.me) {
       const used = slotsUsed(p.id), max = rules().startSlots;
-      if (used < max) slot = `<button class="btn ghost" data-act="addHabit">${I.plus} Nieuwe habit kiezen (${max - used} plek vrij)</button>`;
+      if (used < max) slot = `<button class="btn ghost" data-act="addHabit">${I.plus} ${L('Nieuwe habit kiezen', 'Choose a new habit')} (${plural(max - used, 'plek vrij', 'plekken vrij', 'spot free', 'spots free')})</button>`;
       else {
         const best = hs.filter(h => !h.masteredOn).map(h => ({ h, left: weeksNeeded(h) - streakWeeks(h).withCurrent })).sort((a, b) => a.left - b.left)[0];
-        slot = `<div class="lock" style="margin-top:12px">${I.lock}<span>Nieuwe plek: haal “${esc(best?.h.title || '')}” nog ${best?.left ?? '?'} ${best?.left === 1 ? 'week' : 'weken'} op rij.</span></div>`;
+        const left = best?.left ?? 0;
+        slot = `<div class="lock" style="margin-top:12px">${I.lock}<span>${L(`Nieuwe plek: haal “${esc(best?.h.title || '')}” nog ${plural(left, 'week', 'weken', '', '')} op rij.`, `New spot: keep up “${esc(best?.h.title || '')}” for ${plural(left, '', '', 'more week', 'more weeks')} in a row.`)}</span></div>`;
       }
     }
     return `<section class="card person" style="--pc:${p.color}">
-      <div class="chead"><span class="avatar">${esc(initial(p.name))}</span><div style="flex:1"><div class="name">${esc(p.name)}</div><div class="sub">${num(xp)} punten</div></div></div>
-      <div class="lvl"><span class="n">Niv. ${lv.lvl}</span><div class="bar"><i style="width:${Math.round(lv.into / lv.need * 100)}%"></i></div><span class="n">${lv.lvl + 1}</span></div>
-      <div class="stats"><div class="stat"><div class="v">${fillStreak(p.id)}</div><div class="k">dagen op rij ingevuld</div></div>
-        <div class="stat"><div class="v">${perf}</div><div class="k">perfecte dagen deze maand</div></div>
-        <div class="stat"><div class="v" style="color:${pot.amt ? 'var(--bad)' : 'inherit'}">${euro(pot.amt)}</div><div class="k">strafpot deze maand</div></div></div>
+      <div class="chead"><span class="avatar">${esc(initial(p.name))}</span><div style="flex:1"><div class="name">${esc(p.name)}</div><div class="sub">${num(xp)} ${L('punten', 'points')}</div></div></div>
+      <div class="lvl"><span class="n">${L('Niv.', 'Lvl')} ${lv.lvl}</span><div class="bar"><i style="width:${Math.round(lv.into / lv.need * 100)}%"></i></div><span class="n">${lv.lvl + 1}</span></div>
+      <div class="stats"><div class="stat"><div class="v">${fillStreak(p.id)}</div><div class="k">${L('dagen op rij ingevuld', 'days in a row filled in')}</div></div>
+        <div class="stat"><div class="v">${perf}</div><div class="k">${L('perfecte dagen deze maand', 'perfect days this month')}</div></div>
+        <div class="stat"><div class="v" style="color:${pot.amt ? 'var(--bad)' : 'inherit'}">${euro(pot.amt)}</div><div class="k">${L('strafpot deze maand', 'penalty pot this month')}</div></div></div>
       <h3 style="font-size:17px;margin:16px 0 4px">Habits</h3>${rowsH}${slot}</section>`;
   }).join('');
   const pots = ppl.map(p => ({ p, amt: potOf(p.id, month).amt }));
   const maxPot = Math.max(1, ...pots.map(x => x.amt));
   const leader = pots.length === 2 && pots[0].amt !== pots[1].amt ? pots.reduce((a, b) => a.amt > b.amt ? a : b) : null;
-  const potCard = `<section class="card"><h3 style="font-size:20px">Strafpot ${esc(monthName(month).toLowerCase())}</h3>
-    <p class="muted small" style="margin:4px 0 12px">${euro(rules().potMiss)} per gemiste habit-dag, ${euro(rules().potUnfilled)} per dag niet ingevuld. Wie aan het eind van de maand het meest in de pot heeft, trakteert.</p>
+  const potCard = `<section class="card"><h3 style="font-size:20px">${L('Strafpot', 'Penalty pot')} ${esc(monthName(month).toLowerCase())}</h3>
+    <p class="muted small" style="margin:4px 0 12px">${L(`${euro(rules().potMiss)} per gemiste habit-dag, ${euro(rules().potUnfilled)} per dag niet ingevuld. Wie aan het eind van de maand het meest in de pot heeft, trakteert.`, `${euro(rules().potMiss)} per missed habit day, ${euro(rules().potUnfilled)} per day not filled in. Whoever has the most in the pot at the end of the month treats the other.`)}</p>
     <div class="pot">${pots.map(x => `<div class="potrow"><span>${esc(x.p.name)}</span><div class="bar"><i style="width:${Math.round(x.amt / maxPot * 100)}%"></i></div><span class="amt">${euro(x.amt)}</span></div>`).join('')}</div>
-    ${leader ? `<p style="font-weight:800;margin:12px 0 0">${esc(leader.p.name)} trakteert als het zo blijft.</p>` : ''}</section>`;
-  return `<div class="top"><div class="grow"><h1>Voortgang</h1><div class="muted small">Punten, reeksen en de strafpot</div></div></div>
-    ${demoBanner()}<div class="grid2">${cards}</div><h2 class="sec">Samen</h2><div class="grid2">${potCard}${chartCard('weight')}${chartCard('steps')}</div>`;
+    ${leader ? `<p style="font-weight:800;margin:12px 0 0">${esc(leader.p.name)} ${L('trakteert als het zo blijft.', 'is buying if it stays like this.')}</p>` : ''}</section>`;
+  return `<div class="top"><div class="grow"><h1>${L('Voortgang', 'Progress')}</h1><div class="muted small">${L('Punten, reeksen en de strafpot', 'Points, streaks and the penalty pot')}</div></div></div>
+    ${demoBanner()}<div class="grid2">${cards}</div><h2 class="sec">${L('Samen', 'Together')}</h2><div class="grid2">${potCard}${chartCard('weight')}${chartCard('steps')}</div>`;
 }
 function chartCard(kind) {
   const ppl = people(), t = today();
-  const W = 340, L = 34, R = 10;
+  const W = 340, L0 = 34, R = 10;
   if (kind === 'weight') {
     // One small chart per person, each on its own scale, so both lines show their trend.
     const span = 90, start = addDays(t, -span + 1);
-    const X = d => L + (W - L - R) * ((parse(d) - parse(start)) / 864e5) / (span - 1);
+    const X = d => L0 + (W - L0 - R) * ((parse(d) - parse(start)) / 864e5) / (span - 1);
     const blocks = ppl.map(p => {
       const pts = Object.values(D().days).filter(d => d.pid === p.id && d.weight != null && d.date >= start).sort((a, b) => a.date < b.date ? -1 : 1).map(d => [d.date, d.weight]);
-      if (!pts.length) return `<div class="mrow"><b style="color:${p.color}">${esc(p.name)}</b><p class="muted small" style="margin:4px 0 0">Nog geen metingen.</p></div>`;
+      if (!pts.length) return `<div class="mrow"><b style="color:${p.color}">${esc(p.name)}</b><p class="muted small" style="margin:4px 0 0">${L('Nog geen metingen.', 'No readings yet.')}</p></div>`;
       const vs = pts.map(x => x[1]); let lo = Math.min(...vs), hi = Math.max(...vs);
       const padv = Math.max(0.5, (hi - lo) * 0.15); lo -= padv; hi += padv;
       const H = 120, T = 10, B = 20, Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
-      let g = [lo + padv, hi - padv].map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)"/><text x="${L - 5}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted)">${num(v, 1)}</text>`).join('');
-      g += [0, 45, 89].map(o => { const d = addDays(start, o); return `<text x="${X(d).toFixed(1)}" y="${H - 4}" text-anchor="${o === 0 ? 'start' : o === 89 ? 'end' : 'middle'}" font-size="11" fill="var(--muted)">${esc(parse(d).toLocaleDateString(NL, { day: 'numeric', month: 'short' }))}</text>`; }).join('');
+      let g = [lo + padv, hi - padv].map(v => `<line x1="${L0}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)"/><text x="${L0 - 5}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted)">${num(v, 1)}</text>`).join('');
+      g += [0, 45, 89].map(o => { const d = addDays(start, o); return `<text x="${X(d).toFixed(1)}" y="${H - 4}" text-anchor="${o === 0 ? 'start' : o === 89 ? 'end' : 'middle'}" font-size="11" fill="var(--muted)">${esc(shortDate(d))}</text>`; }).join('');
       g += `<polyline fill="none" stroke="${p.color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(([d, v]) => `${X(d).toFixed(1)},${Y(v).toFixed(1)}`).join(' ')}"/>`;
       const [ld, lv] = pts[pts.length - 1]; g += `<circle cx="${X(ld).toFixed(1)}" cy="${Y(lv).toFixed(1)}" r="4" fill="${p.color}"/>`;
       const diff = lv - pts[0][1];
-      return `<div class="mrow"><div class="row"><b style="flex:1;color:${p.color}">${esc(p.name)}</b><span style="font-weight:900">${num(lv, 1)} kg</span><span class="small muted">${diff ? (diff > 0 ? '+' : '−') + num(Math.abs(diff), 1) : '±0'} sinds ${esc(parse(pts[0][0]).toLocaleDateString(NL, { day: 'numeric', month: 'short' }))}</span></div>
-        <svg class="chart" style="height:auto" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gewicht van ${esc(p.name)}">${g}</svg></div>`;
+      return `<div class="mrow"><div class="row"><b style="flex:1;color:${p.color}">${esc(p.name)}</b><span style="font-weight:900">${num(lv, 1)} kg</span><span class="small muted">${diff ? (diff > 0 ? '+' : '−') + num(Math.abs(diff), 1) : '±0'} ${L('sinds', 'since')} ${esc(shortDate(pts[0][0]))}</span></div>
+        <svg class="chart" style="height:auto" viewBox="0 0 ${W} ${H}" role="img" aria-label="${L('Gewicht van', 'Weight of')} ${esc(p.name)}">${g}</svg></div>`;
     }).join('');
-    return `<section class="card"><h3 style="font-size:20px">Gewicht</h3><p class="muted small" style="margin:4px 0 0">Laatste 90 dagen. Alleen om te zien, telt nergens voor.</p>${blocks}</section>`;
+    return `<section class="card"><h3 style="font-size:20px">${L('Gewicht', 'Weight')}</h3><p class="muted small" style="margin:4px 0 0">${L('Laatste 90 dagen. Alleen om te zien, telt nergens voor.', 'Last 90 days. Just to look at; it never counts for anything.')}</p>${blocks}</section>`;
   }
   const n = 14, start = addDays(t, -n + 1), H = 190, T = 10, B = 22;
   const vals = ppl.map(p => Array.from({ length: n }, (_, i) => dayDoc(p.id, addDays(start, i))?.steps || 0));
   const top = Math.ceil(Math.max(1000, ...vals.flat()) / 5000) * 5000;
-  const bw = (W - L - R) / n, gw = bw * 0.84 / Math.max(1, ppl.length);
+  const bw = (W - L0 - R) / n, gw = bw * 0.84 / Math.max(1, ppl.length);
   const Y = v => T + (H - T - B) * (1 - v / top);
-  let svg = [0, top / 2, top].map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)"/><text x="${L - 5}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted)">${num(v / 1000)}k</text>`).join('');
+  let svg = [0, top / 2, top].map(v => `<line x1="${L0}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)"/><text x="${L0 - 5}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted)">${num(v / 1000)}k</text>`).join('');
   for (let i = 0; i < n; i++) {
     const d = addDays(start, i);
-    ppl.forEach((p, pi) => { const v = vals[pi][i]; if (v) svg += `<rect x="${(L + i * bw + bw * .08 + pi * gw).toFixed(1)}" y="${Y(v).toFixed(1)}" width="${Math.max(1, gw - 1).toFixed(1)}" height="${(Y(0) - Y(v)).toFixed(1)}" rx="2" fill="${p.color}"/>`; });
-    svg += `<text x="${(L + i * bw + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" font-weight="${d === t ? 900 : 600}" fill="${d === t ? 'var(--ink)' : 'var(--muted)'}">${esc(parse(d).toLocaleDateString(NL, { weekday: 'narrow' }).toUpperCase())}</text>`;
+    ppl.forEach((p, pi) => { const v = vals[pi][i]; if (v) svg += `<rect x="${(L0 + i * bw + bw * .08 + pi * gw).toFixed(1)}" y="${Y(v).toFixed(1)}" width="${Math.max(1, gw - 1).toFixed(1)}" height="${(Y(0) - Y(v)).toFixed(1)}" rx="2" fill="${p.color}"/>`; });
+    svg += `<text x="${(L0 + i * bw + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" font-weight="${d === t ? 900 : 600}" fill="${d === t ? 'var(--ink)' : 'var(--muted)'}">${esc(parse(d).toLocaleDateString(LOC(), { weekday: 'narrow' }).toUpperCase())}</text>`;
   }
   const avg = vals.map(v => { const f = v.filter(Boolean); return f.length ? Math.round(f.reduce((a, b) => a + b, 0) / f.length) : 0; });
-  return `<section class="card"><h3 style="font-size:20px">Stappen</h3><p class="muted small" style="margin:4px 0 0">Laatste 2 weken · gemiddeld ${ppl.map((p, i) => `<b style="color:${p.color}">${esc(p.name)} ${num(avg[i])}</b>`).join(', ')}</p>
-    <svg class="chart" style="height:auto" viewBox="0 0 ${W} ${H}" role="img" aria-label="Stappen per dag">${svg}</svg>${legend(ppl)}</section>`;
+  return `<section class="card"><h3 style="font-size:20px">${L('Stappen', 'Steps')}</h3><p class="muted small" style="margin:4px 0 0">${L('Laatste 2 weken · gemiddeld', 'Last 2 weeks · average')} ${ppl.map((p, i) => `<b style="color:${p.color}">${esc(p.name)} ${num(avg[i])}</b>`).join(', ')}</p>
+    <svg class="chart" style="height:auto" viewBox="0 0 ${W} ${H}" role="img" aria-label="${L('Stappen per dag', 'Steps per day')}">${svg}</svg>${legend(ppl)}</section>`;
 }
 const legend = ppl => `<div class="legend">${ppl.map(p => `<span style="--pc:${p.color}"><i></i>${esc(p.name)}</span>`).join('')}</div>`;
 
 function viewSettings() {
   const p = D().people[S.me], partner = partnerOf(S.me), r = rules();
   const hs = currentHabits(S.me);
-  const habitList = hs.map(h => `<div class="litem"><span class="t">${esc(h.title)}${h.masteredOn ? '<span class="master">VAST</span>' : ''}<div class="small muted">${h.perWeek}× per week · ${weeksNeeded(h)} weken voor vast</div></span>
-    <button class="iconbtn" data-act="editHabit" data-h="${h.id}" aria-label="Bewerk ${esc(h.title)}">${I.edit}</button></div>`).join('');
+  const habitList = hs.map(h => `<div class="litem"><span class="t">${esc(h.title)}${h.masteredOn ? mastered() : ''}<div class="small muted">${h.perWeek}× ${L('per week', 'a week')} · ${L(`${weeksNeeded(h)} weken voor vast`, `${weeksNeeded(h)} weeks to master`)}</div></span>
+    <button class="iconbtn" data-act="editHabit" data-h="${h.id}" aria-label="${L('Bewerk', 'Edit')} ${esc(h.title)}">${I.edit}</button></div>`).join('');
   const used = slotsUsed(S.me);
-  const addBtn = canAdd(S.me) ? `<button class="btn ghost" data-act="addHabit">${I.plus} Nieuwe habit (${r.startSlots - used} plek vrij)</button>`
-    : `<div class="lock" style="margin-top:10px">${I.lock}<span>Alle ${r.startSlots} plekken zijn bezet. Haal een habit ${r.weeks} weken op rij, dan komt er een plek vrij.</span></div>`;
+  const addBtn = canAdd(S.me) ? `<button class="btn ghost" data-act="addHabit">${I.plus} ${L('Nieuwe habit', 'New habit')} (${plural(r.startSlots - used, 'plek vrij', 'plekken vrij', 'spot free', 'spots free')})</button>`
+    : `<div class="lock" style="margin-top:10px">${I.lock}<span>${L(`Alle ${r.startSlots} plekken zijn bezet. Haal een habit ${r.weeks} weken op rij, dan komt er een plek vrij.`, `All ${r.startSlots} spots are taken. Keep a habit up ${r.weeks} weeks in a row to free a spot.`)}</span></div>`;
   let remind;
   if (N) {
     const ns = nativeStatus();
-    const row = (ok, label, act, btn) => `<div class="litem"><span class="t">${label}</span>${ok ? '<span class="pill ok">Aan</span>' : `<button class="btn sm" data-act="${act}">${btn}</button>`}</div>`;
-    remind = `<div class="list">${row(ns.notif, 'Meldingen', 'nNotif', 'Toestaan')}${row(ns.fullscreen, 'Wekker op volledig scherm', 'nFull', 'Toestaan')}${row(ns.exact, 'Op tijd afgaan', 'nExact', 'Toestaan')}${row(ns.health === 'ok', 'Stappen uit Samsung Health', 'healthPerm', 'Koppelen')}${row(ns.battery, 'Niet in slaap laten vallen', 'nBattery', 'Regelen')}</div>`;
+    const row = (ok, label, act, btn) => `<div class="litem"><span class="t">${label}</span>${ok ? `<span class="pill ok">${L('Aan', 'On')}</span>` : `<button class="btn sm" data-act="${act}">${btn}</button>`}</div>`;
+    remind = `<div class="list">${row(ns.notif, L('Meldingen', 'Notifications'), 'nNotif', L('Toestaan', 'Allow'))}${row(ns.fullscreen, L('Wekker op volledig scherm', 'Full-screen alarm'), 'nFull', L('Toestaan', 'Allow'))}${row(ns.exact, L('Op tijd afgaan', 'Ring on time'), 'nExact', L('Toestaan', 'Allow'))}${row(ns.health === 'ok', L('Stappen uit Samsung Health', 'Steps from Samsung Health'), 'healthPerm', L('Koppelen', 'Connect'))}${row(ns.battery, L('Niet in slaap laten vallen', 'Keep awake'), 'nBattery', L('Regelen', 'Fix'))}</div>`;
   } else {
     remind = iosGuide(p);
   }
-  return `<div class="top"><div class="grow"><h1>Instellingen</h1></div></div>${demoBanner()}
+  const sel = (id, chg, opts, cur) => `<select class="inp" id="${id}" data-chg="${chg}">${opts.map(([v, t]) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  return `<div class="top"><div class="grow"><h1>${L('Instellingen', 'Settings')}</h1></div></div>${demoBanner()}
   <div class="grid2">
-  <section class="card person" style="--pc:${p.color}"><h3 style="font-size:20px">Jij</h3>
-    <label class="field"><span>Naam</span><input class="inp" id="set-name" data-chg="name" maxlength="24" value="${esc(p.name)}"></label>
-    <div class="field"><span>Kleur</span>${swatches(p.color, partner?.color).replace(/data-act="pickColor"/g, 'data-act="setColor"')}</div>
-    <label class="field"><span>Stappendoel per dag</span><input class="inp" id="set-goal" data-chg="goal" inputmode="numeric" value="${p.stepGoal || 8000}"></label></section>
-  <section class="card"><h3 style="font-size:20px">Jouw habits</h3><div class="list">${habitList || '<p class="muted">Nog geen habits.</p>'}</div>${addBtn}</section>
-  <section class="card"><h3 style="font-size:20px">Herinnering</h3>
-    <p class="muted small" style="margin:4px 0 0">Elke avond een seintje als je nog niet hebt ingevuld. Vul je daarna nog steeds niet in, dan gaat de wekker.</p>
-    <div class="row" style="margin-top:10px"><label class="field" style="flex:1;margin:0"><span>Herinnering om</span><input class="inp" type="time" id="set-rem" data-chg="reminder" value="${esc(p.reminder || '21:30')}"></label>
-    <label class="field" style="flex:1;margin:0"><span>Wekker na</span><select class="inp" id="set-nag" data-chg="nag">${[10, 15, 20, 30, 45, 60, 90].map(m => `<option value="${m}" ${(p.nag || 30) === m ? 'selected' : ''}>${m} minuten</option>`).join('')}</select></label></div>
-    <label class="litem" style="margin-top:10px"><span class="t">Herinneringen aan</span><input type="checkbox" id="set-on" data-chg="remindOn" ${p.remind !== false ? 'checked' : ''} style="width:24px;height:24px"></label>
-    <h3 style="font-size:16px;margin:16px 0 0">${N ? 'Toestemmingen op deze telefoon' : 'Op je iPhone instellen'}</h3>${remind}</section>
-  <section class="card"><h3 style="font-size:20px">Samen</h3>
-    ${partner ? `<p class="muted" style="margin:4px 0 0">Gekoppeld met <b style="color:${partner.color}">${esc(partner.name)}</b>.</p>` : `<p class="muted" style="margin:4px 0 0">Nog niet gekoppeld.</p><button class="btn" data-act="share">${I.share} Uitnodiging delen</button>`}
-    <label class="field"><span>Strafpot per gemiste habit-dag (€)</span><input class="inp" id="set-pm" data-chg="potMiss" inputmode="decimal" value="${String(r.potMiss).replace('.', ',')}"></label>
-    <label class="field"><span>Strafpot per dag niet ingevuld (€)</span><input class="inp" id="set-pu" data-chg="potUnfilled" inputmode="decimal" value="${String(r.potUnfilled).replace('.', ',')}"></label>
-    <div class="row"><label class="field" style="flex:1"><span>Habits tegelijk in opbouw</span><select class="inp" id="set-sl" data-chg="startSlots">${[1, 2, 3, 4].map(v => `<option ${r.startSlots === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-    <label class="field" style="flex:1"><span>Weken op rij voor vast</span><select class="inp" id="set-wk" data-chg="weeks">${[2, 3, 4, 5, 6, 8].map(v => `<option ${r.weeks === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
-    <p class="small muted">Deze spelregels gelden voor jullie allebei.</p></section>
-  <section class="card"><h3 style="font-size:20px">Dit toestel</h3>
-    <label class="litem"><span class="t">Geluiden</span><input type="checkbox" id="set-snd" data-chg="sound" ${S.sound ? 'checked' : ''} style="width:24px;height:24px"></label>
-    <button class="btn ghost" data-act="copyMine">Mijn persoonlijke link kopiëren</button>
-    <p class="small muted">Met die link open je Koelkast als jezelf op een ander toestel. Deel hem met niemand anders.</p>
-    <button class="btn ghost" data-act="logout" style="color:var(--bad)">Ontkoppel dit toestel</button></section>
+  <section class="card person" style="--pc:${p.color}"><h3 style="font-size:20px">${L('Jij', 'You')}</h3>
+    <div class="field"><span>${L('Taal', 'Language')}</span>${langToggle().replace('langs seg', 'seg')}</div>
+    <label class="field"><span>${L('Naam', 'Name')}</span><input class="inp" id="set-name" data-chg="name" maxlength="24" value="${esc(p.name)}"></label>
+    <div class="field"><span>${L('Kleur', 'Colour')}</span>${swatches(p.color, partner?.color, 'setColor')}</div>
+    <label class="field"><span>${L('Stappendoel per dag', 'Daily step goal')}</span><input class="inp" id="set-goal" data-chg="goal" inputmode="numeric" value="${p.stepGoal || 8000}"></label></section>
+  <section class="card"><h3 style="font-size:20px">${L('Jouw habits', 'Your habits')}</h3><div class="list">${habitList || `<p class="muted">${L('Nog geen habits.', 'No habits yet.')}</p>`}</div>${addBtn}</section>
+  <section class="card"><h3 style="font-size:20px">${L('Herinnering', 'Reminder')}</h3>
+    <p class="muted small" style="margin:4px 0 0">${L('Elke avond een seintje als je nog niet hebt ingevuld. Vul je daarna nog steeds niet in, dan gaat de wekker.', "Every evening a nudge if you haven't filled in yet. Still nothing after that? Then the alarm goes off.")}</p>
+    <div class="row" style="margin-top:10px"><label class="field" style="flex:1;margin:0"><span>${L('Herinnering om', 'Reminder at')}</span><input class="inp" type="time" id="set-rem" data-chg="reminder" value="${esc(p.reminder || '21:30')}"></label>
+    <label class="field" style="flex:1;margin:0"><span>${L('Wekker na', 'Alarm after')}</span>${sel('set-nag', 'nag', [10, 15, 20, 30, 45, 60, 90].map(m => [m, `${m} ${L('minuten', 'minutes')}`]), p.nag || 30)}</label></div>
+    <label class="litem" style="margin-top:10px"><span class="t">${L('Herinneringen aan', 'Reminders on')}</span><input type="checkbox" id="set-on" data-chg="remindOn" ${p.remind !== false ? 'checked' : ''} style="width:24px;height:24px"></label>
+    <h3 style="font-size:16px;margin:16px 0 0">${N ? L('Toestemmingen op deze telefoon', 'Permissions on this phone') : L('Op je iPhone instellen', 'Set up on your iPhone')}</h3>${remind}</section>
+  <section class="card"><h3 style="font-size:20px">${L('Samen', 'Together')}</h3>
+    ${partner ? `<p class="muted" style="margin:4px 0 0">${L('Gekoppeld met', 'Linked with')} <b style="color:${partner.color}">${esc(partner.name)}</b>.</p>` : `<p class="muted" style="margin:4px 0 0">${L('Nog niet gekoppeld.', 'Not linked yet.')}</p><button class="btn" data-act="share">${I.share} ${L('Uitnodiging delen', 'Share invite')}</button>`}
+    <label class="field"><span>${L('Strafpot per gemiste habit-dag (€)', 'Penalty per missed habit day (€)')}</span><input class="inp" id="set-pm" data-chg="potMiss" inputmode="decimal" value="${esc(decIn(r.potMiss))}"></label>
+    <label class="field"><span>${L('Strafpot per dag niet ingevuld (€)', 'Penalty per day not filled in (€)')}</span><input class="inp" id="set-pu" data-chg="potUnfilled" inputmode="decimal" value="${esc(decIn(r.potUnfilled))}"></label>
+    <div class="row"><label class="field" style="flex:1"><span>${L('Habits tegelijk in opbouw', 'Habits in progress at once')}</span>${sel('set-sl', 'startSlots', [1, 2, 3, 4].map(v => [v, v]), r.startSlots)}</label>
+    <label class="field" style="flex:1"><span>${L('Weken op rij voor vast', 'Weeks in a row to master')}</span>${sel('set-wk', 'weeks', [2, 3, 4, 5, 6, 8].map(v => [v, v]), r.weeks)}</label></div>
+    <p class="small muted">${L('Deze spelregels gelden voor jullie allebei.', 'These rules apply to both of you.')}</p></section>
+  <section class="card"><h3 style="font-size:20px">${L('Dit toestel', 'This device')}</h3>
+    <label class="litem"><span class="t">${L('Geluiden', 'Sounds')}</span><input type="checkbox" id="set-snd" data-chg="sound" ${S.sound ? 'checked' : ''} style="width:24px;height:24px"></label>
+    <button class="btn ghost" data-act="copyMine">${L('Mijn persoonlijke link kopiëren', 'Copy my personal link')}</button>
+    <p class="small muted">${L('Met die link open je Koelkast als jezelf op een ander toestel. Deel hem met niemand anders.', 'With that link you open Koelkast as yourself on another device. Share it with nobody else.')}</p>
+    <button class="btn ghost" data-act="logout" style="color:var(--bad)">${L('Ontkoppel dit toestel', 'Unlink this device')}</button></section>
   </div>`;
 }
 function iosGuide(p) {
   const fb = CFG.firebase || {};
   const url = `https://firestore.googleapis.com/v1/projects/${fb.projectId}/databases/(default)/documents/couples/${S.code}/people/${S.me}?key=${fb.apiKey}`;
-  const [hh, mm] = (p.reminder || '21:30').split(':').map(Number);
+  const rem = p.reminder || '21:30';
+  const [hh, mm] = rem.split(':').map(Number);
   const later = new Date(2000, 0, 1, hh, mm + (p.nag || 30));
   const at2 = `${pad(later.getHours())}:${pad(later.getMinutes())}`;
-  return `<p class="small muted" style="margin:6px 0 0">Een web-app kan op de iPhone zelf geen wekker zetten. De app <b>Opdrachten</b> kan dat wel: die kijkt of je al hebt ingevuld en laat anders van zich horen.</p>
-  <details class="help"><summary>1. Herinnering om ${esc(p.reminder || '21:30')}</summary><ol>
-    <li>Open <b>Opdrachten</b> → tab <b>Automatisering</b> → <b>+</b> → <b>Tijdstip</b>. Kies ${esc(p.reminder || '21:30')}, <b>Dagelijks</b> en <b>Voer direct uit</b>. Tik op <b>Volgende</b> → <b>Nieuwe lege opdracht</b>.</li>
-    <li>Voeg <b>Huidige datum</b> toe, daarna <b>Datum opmaken</b> (Format Date): kies <b>Aangepast</b> en vul in: <code>yyyy-MM-dd</code>.</li>
-    <li>Voeg <b>Haal inhoud van URL op</b> toe (Get Contents of URL) met deze URL:<code class="u">${esc(url)}</code><button class="btn sm ghost" style="margin-top:6px" data-act="copyText" data-t="${esc(url)}">URL kopiëren</button></li>
+  const copyBtn = `<code class="u">${esc(url)}</code><button class="btn sm ghost" style="margin-top:6px" data-act="copyText" data-t="${esc(url)}">${L('URL kopiëren', 'Copy URL')}</button>`;
+  return `<p class="small muted" style="margin:6px 0 0">${L('Een web-app kan op de iPhone zelf geen wekker zetten. De app <b>Opdrachten</b> kan dat wel: die kijkt of je al hebt ingevuld en laat anders van zich horen.', "A web app can't set an alarm on an iPhone by itself. The <b>Shortcuts</b> app can: it checks whether you've filled in and makes itself heard if not.")}</p>
+  <details class="help"><summary>${L(`1. Herinnering om ${esc(rem)}`, `1. Reminder at ${esc(rem)}`)}</summary><ol>
+    ${L(`<li>Open <b>Opdrachten</b> → tab <b>Automatisering</b> → <b>+</b> → <b>Tijdstip</b>. Kies ${esc(rem)}, <b>Dagelijks</b> en <b>Voer direct uit</b>. Tik op <b>Volgende</b> → <b>Nieuwe lege opdracht</b>.</li>
+    <li>Voeg <b>Huidige datum</b> toe, daarna <b>Datum opmaken</b>: kies <b>Aangepast</b> en vul in: <code>yyyy-MM-dd</code>.</li>
+    <li>Voeg <b>Haal inhoud van URL op</b> toe met deze URL:${copyBtn}</li>
     <li>Voeg <b>Als</b> toe: <i>Inhoud van URL</i> <b>bevat niet</b> <i>Opgemaakte datum</i>.</li>
-    <li>Zet daarbinnen <b>Toon melding</b>: “Tijd om je Koelkast in te vullen”. Klaar.</li></ol></details>
-  <details class="help"><summary>2. Wekker om ${at2} als je dan nog niet hebt ingevuld</summary><ol>
-    <li>Maak een tweede automatisering, op <b>${at2}</b>, met dezelfde eerste drie stappen.</li>
+    <li>Zet daarbinnen <b>Toon melding</b>: “Tijd om je Koelkast in te vullen”. Klaar.</li>`,
+    `<li>Open <b>Shortcuts</b> → <b>Automation</b> tab → <b>+</b> → <b>Time of Day</b>. Choose ${esc(rem)}, <b>Daily</b> and <b>Run Immediately</b>. Tap <b>Next</b> → <b>New Blank Automation</b>.</li>
+    <li>Add <b>Current Date</b>, then <b>Format Date</b>: choose <b>Custom</b> and enter <code>yyyy-MM-dd</code>.</li>
+    <li>Add <b>Get Contents of URL</b> with this URL:${copyBtn}</li>
+    <li>Add <b>If</b>: <i>Contents of URL</i> <b>does not contain</b> <i>Formatted Date</i>.</li>
+    <li>Inside it, put <b>Show Notification</b>: “Time to fill in your Koelkast”. Done.</li>`)}</ol></details>
+  <details class="help"><summary>${L(`2. Wekker om ${at2} als je dan nog niet hebt ingevuld`, `2. Alarm at ${at2} if you still haven't filled in`)}</summary><ol>
+    ${L(`<li>Maak een tweede automatisering, op <b>${at2}</b>, met dezelfde eerste drie stappen.</li>
     <li>Zet binnen <b>Als … bevat niet …</b>: <b>Stel volume in</b> op 100%, dan <b>Start timer</b> van 1 seconde (die blijft rinkelen tot je hem stopt), en dan <b>Open URL's</b> met ${esc(appBase())}.</li>
-    <li>Wil je hem nog strenger? Herhaal de automatisering op een paar latere tijden.</li></ol></details>`;
+    <li>Wil je hem nog strenger? Herhaal de automatisering op een paar latere tijden.</li>`,
+    `<li>Make a second automation, at <b>${at2}</b>, with the same first three steps.</li>
+    <li>Inside <b>If … does not contain …</b> put: <b>Set Volume</b> to 100%, then <b>Start Timer</b> for 1 second (it keeps ringing until you stop it), then <b>Open URLs</b> with ${esc(appBase())}.</li>
+    <li>Want it stricter? Repeat the automation at a few later times.</li>`)}</ol></details>`;
 }
 
 /* ---------- actions ---------- */
 function go(view) { S.view = view; if (view === 'today') { S.date = today(); S.followToday = true; } render(); window.scrollTo(0, 0); }
 const ACT = {
   close: () => closeModal(),
+  lang: el => { S.ob.name = $('#ob-name')?.value || S.ob.name; setLang(el.dataset.l); },
   obBack: () => { S.screen = 'welcome'; S.ob = {}; render(); },
   obCreate: () => { S.ob = {}; S.screen = 'create'; render(); },
   obJoinCode: () => { S.ob = {}; S.screen = 'joinCode'; render(); },
   pickColor: el => { S.ob.name = $('#ob-name')?.value || S.ob.name; S.ob.color = el.dataset.c; render(); },
   obCreateGo: async () => {
-    const name = ($('#ob-name').value || '').trim(); if (!name) { toast('Vul je naam in'); return; }
+    const name = ($('#ob-name').value || '').trim(); if (!name) { toast(L('Vul je naam in', 'Enter your name')); return; }
     const code = rid(26), pid = 'p' + rid(10);
     S.code = code; S.me = pid;
     await S.store.set([code], { created: Date.now(), v: 1, potMiss: 0.5, potUnfilled: 1, startSlots: 2, weeks: 3 });
-    await S.store.set([code, 'people', pid], { name, color: S.ob.color || COLORS[0], created: Date.now(), stepGoal: 8000, reminder: '21:30', nag: 30, remind: true, platform: N ? 'android' : IOS ? 'ios' : 'web' });
-    remember(); S.ob = { creator: true }; S.screen = 'pick'; connect(); S.screen = 'pick';
+    await S.store.set([code, 'people', pid], { name, color: S.ob.color || COLORS[0], lang, created: Date.now(), stepGoal: 8000, reminder: '21:30', nag: 30, remind: true, platform: N ? 'android' : IOS ? 'ios' : 'web' });
+    remember(); S.ob = { creator: true }; connect(); S.screen = 'pick';
   },
   obJoinCodeGo: () => {
     const v = ($('#ob-code').value || '').trim();
     const m = v.match(/[#&?]j=([a-z0-9]{24,})/i) || v.match(/^([a-z0-9]{24,})$/i);
-    if (!m) { toast('Dat lijkt geen geldige uitnodiging'); return; }
+    if (!m) { toast(L('Dat lijkt geen geldige uitnodiging', "That doesn't look like a valid invite")); return; }
     const pm = v.match(/[#&]p=([a-z0-9]+)/i);
     S.code = m[1]; S.me = pm ? pm[1] : null; if (S.me) remember();
     S.ob = {}; connect();
   },
   obIam: el => { S.me = el.dataset.p; remember(); S.screen = 'main'; afterData(); render(); },
   obJoinGo: async () => {
-    const name = ($('#ob-name').value || '').trim(); if (!name) { toast('Vul je naam in'); return; }
+    const name = ($('#ob-name').value || '').trim(); if (!name) { toast(L('Vul je naam in', 'Enter your name')); return; }
     const pid = 'p' + rid(10); S.me = pid;
     S.screen = 'pick';
-    await put([S.code, 'people', pid], { name, color: S.ob.color || COLORS[1], created: Date.now(), stepGoal: 8000, reminder: '21:30', nag: 30, remind: true, platform: N ? 'android' : IOS ? 'ios' : 'web' });
+    await put([S.code, 'people', pid], { name, color: S.ob.color || COLORS[1], lang, created: Date.now(), stepGoal: 8000, reminder: '21:30', nag: 30, remind: true, platform: N ? 'android' : IOS ? 'ios' : 'web' });
     remember(); S.ob = { joined: true };
     if (IOS && !STANDALONE) history.replaceState(null, '', `${location.pathname}${location.search}#j=${S.code}&p=${pid}`);
     render();
   },
-  obSugg: el => { const i = +el.dataset.i, sel = S.ob.sel || (S.ob.sel = []); const k = sel.indexOf(i); if (k >= 0) sel.splice(k, 1); else if (sel.length < rules().startSlots) sel.push(i); else toast(`Begin met maximaal ${rules().startSlots}`); render(); },
+  obSugg: el => { const i = +el.dataset.i, sel = S.ob.sel || (S.ob.sel = []); const k = sel.indexOf(i); if (k >= 0) sel.splice(k, 1); else if (sel.length < rules().startSlots) sel.push(i); else toast(L(`Begin met maximaal ${rules().startSlots}`, `Start with ${rules().startSlots} at most`)); render(); },
   obPickGo: async () => {
     const own = ($('#ob-own')?.value || '').trim();
-    const list = (S.ob.sel || []).map(i => SUGGEST[i]);
+    const list = (S.ob.sel || []).map(i => ({ t: sTitle(SUGGEST[i]), w: SUGGEST[i].w }));
     if (own && list.length < rules().startSlots) list.push({ t: own, w: 5 });
-    if (!list.length) { toast('Kies minstens één habit'); return; }
+    if (!list.length) { toast(L('Kies minstens één habit', 'Choose at least one habit')); return; }
     list.forEach((s, i) => addHabit(s.t, s.w, rules().weeks, i));
     if (S.ob.creator && !partnerOf(S.me)) S.screen = 'invite';
     else if (IOS && !STANDALONE && !N) { S.screen = 'install'; try { navigator.clipboard?.writeText(`${inviteLink()}&p=${S.me}`); } catch { } }
@@ -811,7 +848,7 @@ const ACT = {
   goto: el => { S.date = el.dataset.d; S.followToday = false; S.view = 'today'; requestSteps(S.date); render(); },
   toggle: el => toggleHabit(el.dataset.h),
   finish: () => finishDay(),
-  steps: () => { S.stepsAsked[S.date] = false; requestSteps(S.date); toast('Stappen ophalen…', 1200); },
+  steps: () => { S.stepsAsked[S.date] = false; requestSteps(S.date); toast(L('Stappen ophalen…', 'Getting steps…'), 1200); },
   healthPerm: () => { try { N.requestHealth(); } catch { } },
   nNotif: () => { try { N.requestNotif(); } catch { } },
   nFull: () => { try { N.openFullscreenSettings(); } catch { } },
@@ -820,7 +857,7 @@ const ACT = {
   cheer: () => {
     const p = partnerOf(S.me); if (!p) return;
     put([S.code, 'cheers', rid(12)], { from: S.me, to: p.id, date: today(), ts: Date.now() });
-    Sound.play('cheer'); buzz(30); confetti([color(S.me), '#fff'], 60); toast(`High five naar ${p.name} gestuurd`); render();
+    Sound.play('cheer'); buzz(30); confetti([color(S.me), '#fff'], 60); toast(L(`High five naar ${p.name} gestuurd`, `High five sent to ${p.name}`)); render();
   },
   monthWho: el => { S.monthWho = el.dataset.w; render(); },
   month: el => { const [y, m] = S.month.split('-').map(Number); const d = new Date(y, m - 1 + (+el.dataset.n), 1); S.month = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; render(); },
@@ -828,29 +865,29 @@ const ACT = {
   editHabit: el => openHabitModal(el.dataset.h),
   hmSugg: el => { $('#hm-title').value = el.dataset.t; $('#hm-week').value = el.dataset.w; },
   hmSave: el => {
-    const title = ($('#hm-title').value || '').trim(); if (!title) { toast('Geef je habit een naam'); return; }
+    const title = ($('#hm-title').value || '').trim(); if (!title) { toast(L('Geef je habit een naam', 'Give your habit a name')); return; }
     const per = +$('#hm-week').value, wk = +$('#hm-weeks').value, id = el.dataset.h;
     if (id) put([S.code, 'habits', id], { title, perWeek: per, weeks: wk });
-    else { if (!canAdd(S.me)) { toast('Geen plek vrij'); return; } addHabit(title, per, wk, 0); }
+    else { if (!canAdd(S.me)) { toast(L('Geen plek vrij', 'No free spot')); return; } addHabit(title, per, wk, 0); }
     closeModal(); render();
   },
   hmArchive: el => {
     const h = D().habits[el.dataset.h];
-    modal(`<h3>Stoppen met “${esc(h.title)}”?</h3><p class="muted">Je geschiedenis blijft bewaard, maar je houdt hem vanaf vandaag niet meer bij.</p>
-      <button class="btn" style="background:var(--bad);color:#fff" data-act="hmArchiveGo" data-h="${h.id}">Stoppen</button><button class="btn ghost" data-act="close">Annuleren</button>`);
+    modal(`<h3>${L('Stoppen met', 'Stop')} “${esc(h.title)}”?</h3><p class="muted">${L('Je geschiedenis blijft bewaard, maar je houdt hem vanaf vandaag niet meer bij.', 'Your history is kept, but you stop tracking it from today.')}</p>
+      <button class="btn" style="background:var(--bad);color:#fff" data-act="hmArchiveGo" data-h="${h.id}">${L('Stoppen', 'Stop')}</button><button class="btn ghost" data-act="close">${L('Annuleren', 'Cancel')}</button>`);
   },
   hmArchiveGo: el => { put([S.code, 'habits', el.dataset.h], { archived: today() }); closeModal(); render(); },
   setColor: el => { put([S.code, 'people', S.me], { color: el.dataset.c }); render(); },
-  share: () => shareText(`Doe je mee met onze Koelkast? Samen habits bijhouden: ${inviteLink()}`),
+  share: () => shareText(`Doe je mee met onze Koelkast? · Join our Koelkast habit tracker: ${inviteLink()}`),
   copyLink: () => copyText(inviteLink()),
   copyMine: () => copyText(`${inviteLink()}&p=${S.me}`),
   copyText: el => copyText(el.dataset.t),
-  logout: () => modal(`<h3>Dit toestel ontkoppelen?</h3><p class="muted">Je gegevens blijven bewaard. Kopieer eerst je persoonlijke link, dan kun je later terug als jezelf.</p>
-      <button class="btn" style="background:var(--bad);color:#fff" data-act="logoutGo">Ontkoppelen</button><button class="btn ghost" data-act="close">Annuleren</button>`),
-  logoutGo: () => { LS.del(DEMO ? 'demoId' : 'id'); S.unsub?.(); S.code = S.me = null; S.data = null; closeModal(); S.screen = 'welcome'; S.ob = {}; render(); }
+  logout: () => modal(`<h3>${L('Dit toestel ontkoppelen?', 'Unlink this device?')}</h3><p class="muted">${L('Je gegevens blijven bewaard. Kopieer eerst je persoonlijke link, dan kun je later terug als jezelf.', 'Your data is kept. Copy your personal link first so you can come back as yourself later.')}</p>
+      <button class="btn" style="background:var(--bad);color:#fff" data-act="logoutGo">${L('Ontkoppelen', 'Unlink')}</button><button class="btn ghost" data-act="close">${L('Annuleren', 'Cancel')}</button>`),
+  logoutGo: () => { LS.del('id'); S.unsub?.(); S.code = S.me = null; S.data = null; closeModal(); S.screen = 'welcome'; S.ob = {}; render(); }
 };
 const CHG = {
-  weight: el => { const v = el.value.trim().replace(',', '.'); const n = v === '' ? null : Math.round(parseFloat(v) * 10) / 10; if (v !== '' && (isNaN(n) || n < 20 || n > 400)) { toast('Vul je gewicht in kilo in, bijvoorbeeld 72,5'); return; } setDay(S.me, S.date, { weight: n }); },
+  weight: el => { const v = el.value.trim().replace(',', '.'); const n = v === '' ? null : Math.round(parseFloat(v) * 10) / 10; if (v !== '' && (isNaN(n) || n < 20 || n > 400)) { toast(L('Vul je gewicht in kilo in, bijvoorbeeld 72,5', 'Enter your weight in kilos, for example 72.5')); return; } setDay(S.me, S.date, { weight: n }); },
   steps: el => { const v = el.value.replace(/\D/g, ''); setDay(S.me, S.date, { steps: v === '' ? null : Math.min(200000, parseInt(v, 10)), stepsSrc: 'manual' }); },
   name: el => { const v = el.value.trim(); if (v) put([S.code, 'people', S.me], { name: v.slice(0, 24) }); },
   goal: el => { const v = parseInt(el.value.replace(/\D/g, ''), 10); if (v >= 500) put([S.code, 'people', S.me], { stepGoal: v }); },
@@ -869,16 +906,16 @@ function addHabit(title, perWeek, weeks, i) {
 }
 function openHabitModal(id) {
   const h = id ? D().habits[id] : null; const r = rules();
-  if (!h && !canAdd(S.me)) { toast(`Alle ${r.startSlots} plekken zijn bezet`); return; }
+  if (!h && !canAdd(S.me)) { toast(L(`Alle ${r.startSlots} plekken zijn bezet`, `All ${r.startSlots} spots are taken`)); return; }
   const have = new Set(currentHabits(S.me).map(x => x.title));
-  modal(`<h3>${h ? 'Habit aanpassen' : 'Nieuwe habit'}</h3>
-    ${h ? '' : `<div class="sugg" style="--pc:${color(S.me)}">${SUGGEST.filter(s => !have.has(s.t)).map(s => `<button data-act="hmSugg" data-t="${esc(s.t)}" data-w="${s.w}">${esc(s.t)}</button>`).join('')}</div>`}
-    <label class="field"><span>Naam</span><input class="inp" id="hm-title" maxlength="40" value="${esc(h?.title || '')}" placeholder="Bijvoorbeeld: 20 minuten wandelen"></label>
-    <div class="row"><label class="field" style="flex:1"><span>Keer per week</span><select class="inp" id="hm-week">${[1, 2, 3, 4, 5, 6, 7].map(v => `<option ${(h?.perWeek || 5) === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-    <label class="field" style="flex:1"><span>Weken op rij voor vast</span><select class="inp" id="hm-weeks">${[2, 3, 4, 5, 6, 8].map(v => `<option ${(h?.weeks || r.weeks) === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
-    <button class="btn pc" style="--pc:${color(S.me)}" data-act="hmSave" data-h="${h?.id || ''}">Opslaan</button>
-    ${h ? `<button class="btn ghost" data-act="hmArchive" data-h="${h.id}" style="color:var(--bad)">Stoppen met deze habit</button>` : ''}
-    <button class="btn ghost" data-act="close">Annuleren</button>`);
+  modal(`<h3>${h ? L('Habit aanpassen', 'Edit habit') : L('Nieuwe habit', 'New habit')}</h3>
+    ${h ? '' : `<div class="sugg" style="--pc:${color(S.me)}">${SUGGEST.filter(s => !have.has(s.nl) && !have.has(s.en)).map(s => `<button data-act="hmSugg" data-t="${esc(sTitle(s))}" data-w="${s.w}">${esc(sTitle(s))}</button>`).join('')}</div>`}
+    <label class="field"><span>${L('Naam', 'Name')}</span><input class="inp" id="hm-title" maxlength="40" value="${esc(h?.title || '')}" placeholder="${L('Bijvoorbeeld: 20 minuten wandelen', 'For example: walk for 20 minutes')}"></label>
+    <div class="row"><label class="field" style="flex:1"><span>${L('Keer per week', 'Times a week')}</span><select class="inp" id="hm-week">${[1, 2, 3, 4, 5, 6, 7].map(v => `<option ${(h?.perWeek || 5) === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    <label class="field" style="flex:1"><span>${L('Weken op rij voor vast', 'Weeks in a row to master')}</span><select class="inp" id="hm-weeks">${[2, 3, 4, 5, 6, 8].map(v => `<option ${(h?.weeks || r.weeks) === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+    <button class="btn pc" style="--pc:${color(S.me)}" data-act="hmSave" data-h="${h?.id || ''}">${L('Opslaan', 'Save')}</button>
+    ${h ? `<button class="btn ghost" data-act="hmArchive" data-h="${h.id}" style="color:var(--bad)">${L('Stoppen met deze habit', 'Stop this habit')}</button>` : ''}
+    <button class="btn ghost" data-act="close">${L('Annuleren', 'Cancel')}</button>`);
 }
 function toggleHabit(hid) {
   const d = S.date, h = D().habits[hid]; if (!h) return;
@@ -886,19 +923,19 @@ function toggleHabit(hid) {
   setDay(S.me, d, { done: { [hid]: !was } });
   render();
   const btn = app.querySelector(`[data-h="${hid}"]`);
-  if (btn) { btn.classList.add('pop'); }
+  if (btn) btn.classList.add('pop');
   if (was) { Sound.play('uncheck'); return; }
   Sound.play('check'); buzz(12);
   if (perfect(S.me, d)) { setTimeout(() => celebratePerfect(d, false), 180); return; }
   const w = weekEval(h, monday(d));
-  if (w.status === 'success' && w.done === w.needed) { setTimeout(() => { Sound.play('cheer'); toast(`Week gehaald voor “${h.title}”! +50 punten`); }, 200); }
+  if (w.status === 'success' && w.done === w.needed) { setTimeout(() => { Sound.play('cheer'); toast(L(`Week gehaald voor “${h.title}”! +50 punten`, `Week done for “${h.title}”! +50 points`)); }, 200); }
   checkMastery();
 }
 function celebratePerfect(d, finishing) {
   const p = partnerOf(S.me);
   const both = p && perfect(p.id, d);
-  if (both) { Sound.play('together'); buzz(80); confetti([color(S.me), color(p.id), '#F59F00', '#2F9E44'], 240); toast(`Samen een perfecte dag met ${p.name}!`, 3500); }
-  else { Sound.play('perfect'); buzz(50); confetti([color(S.me), '#2F9E44', '#F59F00'], 150); toast(finishing ? 'Perfecte dag afgerond! +25 punten' : 'Alles gedaan! Vergeet niet af te ronden.'); }
+  if (both) { Sound.play('together'); buzz(80); confetti([color(S.me), color(p.id), '#F59F00', '#2F9E44'], 240); toast(L(`Samen een perfecte dag met ${p.name}!`, `A perfect day together with ${p.name}!`), 3500); }
+  else { Sound.play('perfect'); buzz(50); confetti([color(S.me), '#2F9E44', '#F59F00'], 150); toast(finishing ? L('Perfecte dag afgerond! +25 punten', 'Perfect day finished! +25 points') : L('Alles gedaan! Vergeet niet af te ronden.', "All done! Don't forget to finish the day.")); }
   checkMastery();
 }
 function finishDay() {
@@ -912,14 +949,14 @@ function finishDay() {
   const lost = missed.filter(h => { const w = weekEval(h, monday(d)); return w.status === 'impossible' || w.status === 'fail'; });
   if (lost.length) {
     Sound.play('fail'); buzz(250); shake(`#card-${me}`);
-    const r = rules();
-    modal(`<h3>Deze week niet meer haalbaar</h3><p class="muted">Dit lukt deze week niet meer, ook niet als je de rest van de week alles doet.</p>
+    const r = rules(), cost = lost.reduce((s, h) => s + weekEval(h, monday(d)).misses * r.potMiss, 0);
+    modal(`<h3>${L('Deze week niet meer haalbaar', 'Out of reach this week')}</h3><p class="muted">${L('Dit lukt deze week niet meer, ook niet als je de rest van de week alles doet.', "This can't be done this week any more, even if you do everything for the rest of the week.")}</p>
       <div class="list">${lost.map(h => { const w = weekEval(h, monday(d)); return `<div class="litem" style="background:var(--badbg)"><span class="t">${esc(h.title)}</span><b style="color:var(--bad)">${w.done}/${w.needed}</b></div>`; }).join('')}</div>
-      <p style="font-weight:800;margin-top:14px">Zondag gaat er ${euro(lost.reduce((s, h) => s + weekEval(h, monday(d)).misses * r.potMiss, 0))} in de strafpot en begint je reeks opnieuw.</p>
-      <button class="btn" data-act="close">Balen. Morgen beter.</button>`);
+      <p style="font-weight:800;margin-top:14px">${L(`Zondag gaat er ${euro(cost)} in de strafpot en begint je reeks opnieuw.`, `On Sunday ${euro(cost)} goes into the penalty pot and your streak starts over.`)}</p>
+      <button class="btn" data-act="close">${L('Balen. Morgen beter.', 'Ugh. Better tomorrow.')}</button>`);
     return;
   }
-  Sound.play('check'); toast(`Dag afgerond · ${hs.length - missed.length}/${hs.length} habits`);
+  Sound.play('check'); toast(L(`Dag afgerond · ${hs.length - missed.length}/${hs.length} habits`, `Day finished · ${hs.length - missed.length}/${hs.length} habits`));
 }
 async function shareText(text) {
   if (N) { try { N.share(text); return; } catch { } }
@@ -927,9 +964,9 @@ async function shareText(text) {
   copyText(text.match(/https?:\S+/)?.[0] || text);
 }
 async function copyText(t) {
-  if (N) { try { N.copy(t); toast('Gekopieerd'); return; } catch { } }
-  try { await navigator.clipboard.writeText(t); toast('Gekopieerd'); }
-  catch { modal(`<h3>Kopieer deze tekst</h3><code class="u">${esc(t)}</code><button class="btn" data-act="close">Klaar</button>`); }
+  if (N) { try { N.copy(t); toast(L('Gekopieerd', 'Copied')); return; } catch { } }
+  try { await navigator.clipboard.writeText(t); toast(L('Gekopieerd', 'Copied')); }
+  catch { modal(`<h3>${L('Kopieer deze tekst', 'Copy this text')}</h3><code class="u">${esc(t)}</code><button class="btn" data-act="close">${L('Klaar', 'Done')}</button>`); }
 }
 
 /* ---------- events ---------- */
@@ -956,13 +993,13 @@ function seedDemo() {
     [a]: { id: a, name: 'Sam', color: '#3B6CF6', created, stepGoal: 9000, reminder: '21:30', nag: 30, remind: true },
     [b]: { id: b, name: 'Noor', color: '#8B5CF6', created, stepGoal: 8000, reminder: '22:00', nag: 20, remind: true } }, habits: {}, days: {}, cheers: [] };
   const H = st[code].habits;
-  const add = (id, pid, title, perWeek, c, p, masteredOn = null) => { H[id] = { id, pid, title, perWeek, weeks: 3, created: c, order: Object.keys(H).length, masteredOn, archived: null, _p: p }; };
-  add('h1', a, '30 minuten bewegen', 4, start, .8, addDays(start, 27));
-  add('h2', a, 'Geen snoep of chips', 6, start, .74);
-  add('h3', a, '10 minuten lezen', 5, addDays(start, 28), .82);
-  add('h4', b, '2 liter water drinken', 6, start, .9, addDays(start, 24));
-  add('h5', b, 'Voor 23:00 naar bed', 5, start, .7);
-  add('h6', b, 'Geen telefoon in bed', 5, addDays(start, 25), .78);
+  const add = (id, pid, s, perWeek, c, p, masteredOn = null) => { H[id] = { id, pid, title: sTitle(SUGGEST[s]), perWeek, weeks: 3, created: c, order: Object.keys(H).length, masteredOn, archived: null, _p: p }; };
+  add('h1', a, 1, 4, start, .8, addDays(start, 27));
+  add('h2', a, 4, 6, start, .74);
+  add('h3', a, 2, 5, addDays(start, 28), .82);
+  add('h4', b, 0, 6, start, .9, addDays(start, 24));
+  add('h5', b, 5, 5, start, .7);
+  add('h6', b, 7, 5, addDays(start, 25), .78);
   let wa = 84.6, wb = 66.2;
   for (let d = start; d <= t; d = addDays(d, 1)) {
     for (const pid of [a, b]) {

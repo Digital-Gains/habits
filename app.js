@@ -83,7 +83,7 @@ const S = {
   ob: {}, pending: false, sound: LS.get('sound', true), stepsAsked: {}, checkedFails: false, health: null
 };
 const D = () => S.data;
-const rules = () => ({ potMiss: 0.5, potUnfilled: 1, startSlots: 2, weeks: 3, ...(D()?.couple || {}) });
+const rules = () => ({ potMiss: 0.5, potUnfilled: 1, startSlots: 3, weeks: 3, ...(D()?.couple || {}) });
 const people = () => Object.values(D().people).sort((a, b) => (a.created || 0) - (b.created || 0));
 const partnerOf = pid => people().find(p => p.id !== pid) || null;
 const color = pid => D().people[pid]?.color || COLORS[0];
@@ -839,7 +839,7 @@ const ACT = {
     const name = ($('#ob-name').value || '').trim(); if (!name) { toast(L('Vul je naam in', 'Enter your name')); return; }
     const code = rid(26), pid = 'p' + rid(10);
     S.code = code; S.me = pid;
-    await S.store.set([code], { created: Date.now(), v: 1, potMiss: 0.5, potUnfilled: 1, startSlots: 2, weeks: 3 });
+    await S.store.set([code], { created: Date.now(), v: 1, potMiss: 0.5, potUnfilled: 1, startSlots: 3, weeks: 3 });
     await S.store.set([code, 'people', pid], { name, color: S.ob.color || COLORS[0], lang, created: Date.now(), stepGoal: 8000, reminder: '21:30', nag: 30, remind: true, platform: N ? 'android' : IOS ? 'ios' : 'web' });
     remember(); S.ob = { creator: true }; connect(); S.screen = 'pick';
   },
@@ -1029,7 +1029,7 @@ function seedDemo() {
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const t = today(), start = addDays(t, -48);
   const created = parse(start).getTime();
-  st[code] = { couple: { created, potMiss: 0.5, potUnfilled: 1, startSlots: 2, weeks: 3 }, people: {
+  st[code] = { couple: { created, potMiss: 0.5, potUnfilled: 1, startSlots: 3, weeks: 3 }, people: {
     [a]: { id: a, name: 'Sam', color: '#3B6CF6', created, stepGoal: 9000, reminder: '21:30', nag: 30, remind: true },
     [b]: { id: b, name: 'Noor', color: '#8B5CF6', created, stepGoal: 8000, reminder: '22:00', nag: 20, remind: true } }, habits: {}, days: {}, cheers: [] };
   const H = st[code].habits;

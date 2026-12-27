@@ -48,6 +48,7 @@ const plural = (n, nl1, nlN, en1, enN) => `${n} ${n === 1 ? L(nl1, en1) : L(nlN,
 const COLORS = ['#3B6CF6', '#8B5CF6', '#E8590C', '#0CA678', '#D6336C', '#1098AD', '#F59F00', '#5C5F66'];
 const SUGGEST = [
   { nl: 'Eén boek per maand uitlezen', en: 'Finish one book a month', w: 1, p: 'month' },
+  { nl: 'Samen een date night', en: 'Date night together', w: 1, p: 'biweek' },
   { nl: '2 liter water drinken', en: 'Drink 2 litres of water', w: 7 }, { nl: '30 minuten bewegen', en: '30 minutes of exercise', w: 5 },
   { nl: '10 minuten lezen', en: 'Read for 10 minutes', w: 5 }, { nl: 'Geen alcohol', en: 'No alcohol', w: 6 },
   { nl: 'Geen snoep of chips', en: 'No sweets or crisps', w: 6 }, { nl: 'Voor 23:00 naar bed', en: 'In bed by 11 pm', w: 5 },
@@ -111,14 +112,19 @@ const langToggle = () => `<div class="langs seg" role="group" aria-label="Taal /
 /* ---------- rules of the game ---------- */
 // A habit runs per period: a week (Monday to Sunday) or a calendar month. A period that the habit
 // only partly covers (started mid-way) needs proportionally fewer days.
-const isMonthly = h => h.period === 'month';
+const kindOf = h => h.period === 'month' ? 'month' : h.period === 'biweek' ? 'biweek' : 'week';
+const isMonthly = h => kindOf(h) === 'month';
+const isLong = h => kindOf(h) !== 'week'; // ticked on the day it happens, not expected daily
 const addMonths = (s, n) => { const d = parse(s); return ymd(new Date(d.getFullYear(), d.getMonth() + n, 1)); };
-const periodStart = (h, d) => isMonthly(h) ? d.slice(0, 7) + '-01' : monday(d);
-const periodEnd = (h, start) => isMonthly(h) ? addDays(addMonths(start, 1), -1) : addDays(start, 6);
-const periodLen = (h, start) => isMonthly(h) ? Number(periodEnd(h, start).slice(8)) : 7;
-const nextPeriod = (h, start) => isMonthly(h) ? addMonths(start, 1) : addDays(start, 7);
-const per = h => isMonthly(h) ? L('per maand', 'a month') : L('per week', 'a week');
-const inRow = (h, n) => isMonthly(h) ? L(n === 1 ? 'maand' : 'maanden', n === 1 ? 'month' : 'months') : L(n === 1 ? 'week' : 'weken', n === 1 ? 'week' : 'weeks');
+// Two-week blocks run from the Monday of the week the habit started.
+const biweekStart = (h, d) => { const base = monday(h.created); const k = Math.floor(Math.round((parse(monday(d)) - parse(base)) / 864e5) / 14); return addDays(base, 14 * k); };
+const periodStart = (h, d) => ({ month: () => d.slice(0, 7) + '-01', biweek: () => biweekStart(h, d), week: () => monday(d) })[kindOf(h)]();
+const periodEnd = (h, start) => ({ month: () => addDays(addMonths(start, 1), -1), biweek: () => addDays(start, 13), week: () => addDays(start, 6) })[kindOf(h)]();
+const periodLen = (h, start) => ({ month: () => Number(periodEnd(h, start).slice(8)), biweek: () => 14, week: () => 7 })[kindOf(h)]();
+const nextPeriod = (h, start) => ({ month: () => addMonths(start, 1), biweek: () => addDays(start, 14), week: () => addDays(start, 7) })[kindOf(h)]();
+const per = h => ({ month: L('per maand', 'a month'), biweek: L('per 2 weken', 'every 2 weeks'), week: L('per week', 'a week') })[kindOf(h)];
+const inRow = (h, n) => ({ month: L(n === 1 ? 'maand' : 'maanden', n === 1 ? 'month' : 'months'), biweek: L(n === 1 ? 'blok van 2 weken' : 'blokken van 2 weken', n === 1 ? 'two-week block' : 'two-week blocks'), week: L(n === 1 ? 'week' : 'weken', n === 1 ? 'week' : 'weeks') })[kindOf(h)];
+const periodLabel = (h, w) => isMonthly(h) ? monthName(w.start.slice(0, 7)) : kindOf(h) === 'biweek' ? `${shortDate(w.start)} – ${shortDate(w.end)}` : L('week t/m', 'week ending') + ' ' + shortDate(w.end);
 function periodEval(h, start, t = today()) {
   const end = periodEnd(h, start), len = periodLen(h, start);
   const from = h.created > start ? h.created : start;
@@ -163,17 +169,17 @@ function fillStreak(pid) {
   return n;
 }
 // A perfect day is about the daily (weekly) habits; a monthly one is ticked only on the day it happens.
-function perfect(pid, d) { const hs = habitsOf(pid, d).filter(h => !isMonthly(h)); return hs.length > 0 && hs.every(h => isDone(h, d)); }
+function perfect(pid, d) { const hs = habitsOf(pid, d).filter(h => !isLong(h)); return hs.length > 0 && hs.every(h => isDone(h, d)); }
 function xpOf(pid) {
   let xp = 0; const t = today();
   for (let d = joinDate(pid); d <= t; d = addDays(d, 1)) {
-    const hs = habitsOf(pid, d); let all = hs.some(h => !isMonthly(h));
-    for (const h of hs) { if (isDone(h, d)) xp += 10; else if (!isMonthly(h)) all = false; }
+    const hs = habitsOf(pid, d); let all = hs.some(h => !isLong(h));
+    for (const h of hs) { if (isDone(h, d)) xp += 10; else if (!isLong(h)) all = false; }
     if (filled(pid, d)) xp += 5;
     if (all) xp += 25;
   }
   for (const h of Object.values(D().habits).filter(h => h.pid === pid)) {
-    for (const w of periodsOf(h)) if (w.status === 'success') xp += isMonthly(h) ? 100 : 50;
+    for (const w of periodsOf(h)) if (w.status === 'success') xp += ({ month: 100, biweek: 75, week: 50 })[kindOf(h)];
     if (h.masteredOn) xp += 200;
   }
   return xp;
@@ -188,7 +194,7 @@ function potOf(pid, month) {
     if (inM(d) && habitsOf(pid, d).length && !onTime(pid, d)) { amt += r.potUnfilled; items.push({ d, kind: 'unfilled', amt: r.potUnfilled }); }
   }
   for (const h of Object.values(D().habits).filter(h => h.pid === pid)) for (const w of periodsOf(h)) {
-    if (w.complete && w.status === 'fail' && !w.partial && inM(w.end)) { const a = w.misses * r.potMiss; amt += a; items.push({ d: w.end, start: w.start, monthly: isMonthly(h), kind: 'week', habit: h.title, misses: w.misses, amt: a, key: `${h.id}_${w.start}` }); }
+    if (w.complete && w.status === 'fail' && !w.partial && inM(w.end)) { const a = w.misses * r.potMiss; amt += a; items.push({ d: w.end, start: w.start, label: periodLabel(h, w), kind: 'week', habit: h.title, misses: w.misses, amt: a, key: `${h.id}_${w.start}` }); }
   }
   return { amt, items };
 }
@@ -428,7 +434,7 @@ function checkFails() {
   const total = items.reduce((s, i) => s + i.amt, 0);
   modal(`<h3>${L('Niet gehaald', 'Missed')}</h3>
     <p class="muted">${L('Dit ging mis. Je reeks begint weer bij nul.', 'This went wrong. Your streak starts again from zero.')}</p>
-    <div class="list">${items.map(i => `<div class="litem" style="background:var(--badbg)"><span class="t">${esc(i.habit)}<div class="small muted">${i.monthly ? esc(monthName(i.start.slice(0, 7))) : L('week t/m', 'week ending') + ' ' + esc(shortDate(i.d))}</div></span><b style="color:var(--bad)">${i.misses}× ${L('gemist', 'missed')}</b></div>`).join('')}</div>
+    <div class="list">${items.map(i => `<div class="litem" style="background:var(--badbg)"><span class="t">${esc(i.habit)}<div class="small muted">${esc(i.label)}</div></span><b style="color:var(--bad)">${i.misses}× ${L('gemist', 'missed')}</b></div>`).join('')}</div>
     <p style="font-weight:800;margin-top:14px">${L('Strafpot', 'Penalty pot')}: <span style="color:var(--bad)">+${euro(total)}</span></p>
     <button class="btn" data-act="close">${L('Deze week beter', 'Better this week')}</button>`, true);
 }
@@ -548,15 +554,18 @@ function inviteCard() {
     <button class="btn" data-act="share">${I.share} ${L('Uitnodiging delen', 'Share invite')}</button><button class="btn ghost" data-act="copyLink">${L('Link kopiëren', 'Copy link')}</button></section>`;
 }
 function habitRow(h, d, editable) {
-  const done = isDone(h, d), t = today(), M = isMonthly(h);
+  const done = isDone(h, d), t = today(), K = kindOf(h), M = K !== 'week';
   const w = periodEval(h, periodStart(h, d), t), st = streakOf(h);
   let sub = '';
   if (!w.skip) {
-    if (w.status === 'success') sub = `<span class="good">${M ? L('Maand gehaald', 'Month done') : L('Week gehaald', 'Week done')}</span> · ${w.done}×`;
-    else if (w.status === 'fail' || w.status === 'impossible') sub = `<span class="bad">${M ? L('Maand niet gehaald', 'Month missed') : L('Week niet gehaald', 'Week missed')}</span> · ${w.done}/${w.needed}`;
-    else sub = `<b>${w.done}/${w.needed}</b> ${M ? L('deze maand', 'this month') : L('deze week', 'this week')}`;
+    const T = { month: [L('Maand gehaald', 'Month done'), L('Maand niet gehaald', 'Month missed'), L('deze maand', 'this month')],
+      biweek: [L('2 weken gehaald', '2 weeks done'), L('2 weken niet gehaald', '2 weeks missed'), L('deze 2 weken', 'these 2 weeks')],
+      week: [L('Week gehaald', 'Week done'), L('Week niet gehaald', 'Week missed'), L('deze week', 'this week')] }[K];
+    if (w.status === 'success') sub = `<span class="good">${T[0]}</span> · ${w.done}×`;
+    else if (w.status === 'fail' || w.status === 'impossible') sub = `<span class="bad">${T[1]}</span> · ${w.done}/${w.needed}`;
+    else sub = `<b>${w.done}/${w.needed}</b> ${T[2]}`;
   }
-  sub += h.masteredOn ? '' : ` · ${st.withCurrent}/${weeksNeeded(h)} ${inRow(h, 2)} ${L('op rij', 'in a row')}`;
+  sub += h.masteredOn ? '' : ` · ${Math.min(st.withCurrent, weeksNeeded(h))}/${weeksNeeded(h)} ${inRow(h, 2)} ${L('op rij', 'in a row')}`;
   let side;
   if (M) {
     const left = w.end && !w.complete ? Math.round((parse(w.end) - parse(t)) / 864e5) + 1 : 0;
@@ -578,7 +587,7 @@ function habitRow(h, d, editable) {
 function personCard(pid, editable) {
   const p = D().people[pid], d = S.date, t = today();
   const hs = habitsOf(pid, d), day = dayDoc(pid, d) || {};
-  const daily = hs.filter(h => !isMonthly(h)), monthly = hs.filter(isMonthly);
+  const daily = hs.filter(h => !isLong(h)), monthly = hs.filter(isLong);
   const isF = !!day.filledAt, doneN = daily.filter(h => isDone(h, d)).length;
   const lvl = levelOf(xpOf(pid)), streak = fillStreak(pid);
   const pill = isF ? `<span class="pill ok">${L('Ingevuld', 'Done')}</span>` : d < t ? `<span class="pill no">${L('Niet ingevuld', 'Missed')}</span>` : `<span class="pill todo">${L('Nog invullen', 'To do')}</span>`;
@@ -611,7 +620,7 @@ function personCard(pid, editable) {
     <div class="chead"><span class="avatar">${esc(initial(p.name))}</span>
       <div style="flex:1;min-width:0"><div class="name">${esc(p.name)}${editable ? L(' (jij)', ' (you)') : ''}</div>
       <div class="sub">${L('Niveau', 'Level')} ${lvl.lvl}${streak ? ` · <span class="flame">${I.flame}${streak}</span> ${streak === 1 ? L('dag op rij', 'day in a row') : L('dagen op rij', 'days in a row')}` : ''}</div></div>${pill}</div>
-    <div class="habits">${hs.length ? daily.map(h => habitRow(h, d, editable)).join('') + (monthly.length ? `<div class="sublbl">${L('Deze maand', 'This month')}${editable ? L(' · vink aan op de dag dat het lukt', ' · tick on the day you do it') : ''}</div>` + monthly.map(h => habitRow(h, d, editable)).join('') : '') : empty}</div>
+    <div class="habits">${hs.length ? daily.map(h => habitRow(h, d, editable)).join('') + (monthly.length ? `<div class="sublbl">${L('Per 2 weken of per maand', 'Every 2 weeks or monthly')}${editable ? L(' · vink aan op de dag dat het lukt', ' · tick on the day you do it') : ''}</div>` + monthly.map(h => habitRow(h, d, editable)).join('') : '') : empty}</div>
     ${metrics}${foot}</section>`;
 }
 
@@ -624,7 +633,7 @@ function viewMonth() {
   let head1 = '<tr><th></th>', head2 = `<tr><th style="text-align:left;padding-left:12px">${L('Dag', 'Day')}</th>`;
   for (const c of cols) {
     head1 += `<th class="pg sep" style="--pc:${c.p.color}" colspan="${c.hs.length + 2}">${esc(c.p.name)}</th>`;
-    head2 += `<th class="sep">kg</th><th>${L('Stap', 'Steps')}</th>${c.hs.map(h => `<th title="${esc(h.title)}">${esc(h.title.length > 16 ? h.title.slice(0, 15) + '…' : h.title)}${isMonthly(h) ? ` <span style="font-weight:700">(${L('mnd', 'mo')})</span>` : ''}</th>`).join('')}`;
+    head2 += `<th class="sep">kg</th><th>${L('Stap', 'Steps')}</th>${c.hs.map(h => `<th title="${esc(h.title)}">${esc(h.title.length > 16 ? h.title.slice(0, 15) + '…' : h.title)}${isLong(h) ? ` <span style="font-weight:700">(${isMonthly(h) ? L('mnd', 'mo') : L('2 wk', '2 wk')})</span>` : ''}</th>`).join('')}`;
   }
   head1 += '</tr>'; head2 += '</tr>';
   let rows = '';
@@ -641,7 +650,7 @@ function viewMonth() {
         const appl = d >= h.created && (!h.archived || h.archived > d);
         const past = d < t || (d === t && filled(h.pid, d));
         let cell = '';
-        if (appl) { if (isDone(h, d)) { cell = '<span class="c d">✓</span>'; tot[ci].done[hi]++; } else if (past && !isMonthly(h)) cell = '<span class="c m">×</span>'; if ((past || isDone(h, d)) && !isMonthly(h)) tot[ci].poss[hi]++; }
+        if (appl) { if (isDone(h, d)) { cell = '<span class="c d">✓</span>'; tot[ci].done[hi]++; } else if (past && !isLong(h)) cell = '<span class="c m">×</span>'; if ((past || isDone(h, d)) && !isLong(h)) tot[ci].poss[hi]++; }
         r += `<td>${cell}</td>`;
       });
     });
@@ -650,7 +659,7 @@ function viewMonth() {
   let foot = `<tr><td class="day">${L('Totaal', 'Total')}</td>`;
   cols.forEach((c, ci) => {
     const s = tot[ci].steps; foot += `<td class="sep num">${tot[ci].w != null ? num(tot[ci].w, 1) : ''}</td><td class="num">${s.length ? num(s.reduce((a, b) => a + b, 0) / s.length / 1000, 1) + 'k' : ''}</td>`;
-    c.hs.forEach((h, hi) => { const need = isMonthly(h) ? periodEval(h, `${m}-01`).needed || h.perWeek : tot[ci].poss[hi]; foot += `<td class="num">${tot[ci].done[hi]}/${need}</td>`; });
+    c.hs.forEach((h, hi) => { const need = isMonthly(h) ? '/' + (periodEval(h, `${m}-01`).needed || h.perWeek) : isLong(h) ? '×' : '/' + tot[ci].poss[hi]; foot += `<td class="num">${tot[ci].done[hi]}${need}</td>`; });
   });
   foot += '</tr>';
   return `<div class="top"><div class="grow"><h1>${esc(monthName(m))}</h1><div class="muted small">${L('Jullie koelkastlijst', 'Your fridge sheet')}</div></div>
@@ -669,9 +678,9 @@ function viewProgress() {
     const rowsH = hs.map(h => {
       const st = streakOf(h), need = weeksNeeded(h);
       const segs = h.masteredOn ? '' : `<div class="segs">${Array.from({ length: need }, (_, i) => `<i class="${i < st.withCurrent ? 'on' : (i === st.done && st.cur && st.cur.status === 'open') ? 'cur' : ''}"></i>`).join('')}</div>`;
-      const last8 = st.weeks.slice(isMonthly(h) ? -6 : -8).map(w => `<i class="${w.status === 'success' ? 's' : (w.status === 'fail' || w.status === 'impossible') ? 'f' : 'o'}" title="${isMonthly(h) ? esc(monthName(w.start.slice(0, 7))) : L('Week van', 'Week of') + ' ' + esc(shortDate(w.start))}: ${w.done}/${w.needed}"></i>`).join('');
+      const last8 = st.weeks.slice(isLong(h) ? -6 : -8).map(w => `<i class="${w.status === 'success' ? 's' : (w.status === 'fail' || w.status === 'impossible') ? 'f' : 'o'}" title="${esc(periodLabel(h, w))}: ${w.done}/${w.needed}"></i>`).join('');
       return `<div class="mrow"><div class="row"><b style="flex:1">${esc(h.title)}${h.masteredOn ? mastered() : ''}</b><span class="small muted">${h.perWeek}× ${per(h)}</span></div>
-        ${h.masteredOn ? `<div class="small muted">${L('Vast sinds', 'Mastered since')} ${esc(dayName(h.masteredOn, { day: 'numeric', month: 'long' }))}. ${L('Blijf hem bijhouden.', 'Keep it going.')}</div>` : `<div class="small muted">${L(`${st.withCurrent} van ${need} ${inRow(h, need)} op rij`, `${st.withCurrent} of ${need} ${inRow(h, need)} in a row`)}</div>`}${segs}
+        ${h.masteredOn ? `<div class="small muted">${L('Vast sinds', 'Mastered since')} ${esc(dayName(h.masteredOn, { day: 'numeric', month: 'long' }))}. ${L('Blijf hem bijhouden.', 'Keep it going.')}</div>` : `<div class="small muted">${L(`${Math.min(st.withCurrent, need)} van ${need} ${inRow(h, need)} op rij`, `${Math.min(st.withCurrent, need)} of ${need} ${inRow(h, need)} in a row`)}</div>`}${segs}
         <div class="wkdots" aria-label="${L('Laatste weken', 'Recent weeks')}">${last8}</div></div>`;
     }).join('') || `<p class="muted small">${L('Nog geen habits.', 'No habits yet.')}</p>`;
     let slot = '';
@@ -887,7 +896,7 @@ const ACT = {
   hmSugg: el => { $('#hm-title').value = el.dataset.t; $('#hm-freq').value = el.dataset.f; },
   hmSave: el => {
     const title = ($('#hm-title').value || '').trim(); if (!title) { toast(L('Geef je habit een naam', 'Give your habit a name')); return; }
-    const f = $('#hm-freq').value, period = f[0] === 'm' ? 'month' : 'week', times = +f.slice(1), wk = +$('#hm-weeks').value, id = el.dataset.h;
+    const f = $('#hm-freq').value, period = ({ m: 'month', b: 'biweek', w: 'week' })[f[0]], times = +f.slice(1), wk = +$('#hm-weeks').value, id = el.dataset.h;
     if (id) put([S.code, 'habits', id], { title, perWeek: times, period, weeks: wk });
     else { if (!canAdd(S.me)) { toast(L('Geen plek vrij', 'No free spot')); return; } addHabit(title, times, wk, 0, period); }
     closeModal(); render();
@@ -927,17 +936,18 @@ function addHabit(title, perWeek, weeks, i, period = 'week') {
 }
 function freqOptions(cur) {
   const w = [1, 2, 3, 4, 5, 6, 7].map(v => [`w${v}`, v === 7 ? L('Elke dag', 'Every day') : `${v}× ${L('per week', 'a week')}`]);
+  const b = [1, 2, 3, 4, 6, 8, 10].map(v => [`b${v}`, `${v}× ${L('per 2 weken', 'every 2 weeks')}`]);
   const m = [1, 2, 3, 4, 6, 8].map(v => [`m${v}`, `${v}× ${L('per maand', 'a month')}`]);
-  return [...w, ...m].map(([v, t]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${t}</option>`).join('');
+  return [...w, ...b, ...m].map(([v, t]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${t}</option>`).join('');
 }
 function openHabitModal(id) {
   const h = id ? D().habits[id] : null; const r = rules();
   if (!h && !canAdd(S.me)) { toast(L(`Alle ${r.startSlots} plekken zijn bezet`, `All ${r.startSlots} spots are taken`)); return; }
   const have = new Set(currentHabits(S.me).map(x => x.title));
   modal(`<h3>${h ? L('Habit aanpassen', 'Edit habit') : L('Nieuwe habit', 'New habit')}</h3>
-    ${h ? '' : `<div class="sugg" style="--pc:${color(S.me)}">${SUGGEST.filter(s => !have.has(s.nl) && !have.has(s.en)).map(s => `<button data-act="hmSugg" data-t="${esc(sTitle(s))}" data-f="${s.p === 'month' ? 'm' : 'w'}${s.w}">${esc(sTitle(s))}</button>`).join('')}</div>`}
+    ${h ? '' : `<div class="sugg" style="--pc:${color(S.me)}">${SUGGEST.filter(s => !have.has(s.nl) && !have.has(s.en)).map(s => `<button data-act="hmSugg" data-t="${esc(sTitle(s))}" data-f="${({ month: 'm', biweek: 'b' })[s.p] || 'w'}${s.w}">${esc(sTitle(s))}</button>`).join('')}</div>`}
     <label class="field"><span>${L('Naam', 'Name')}</span><input class="inp" id="hm-title" maxlength="40" value="${esc(h?.title || '')}" placeholder="${L('Bijvoorbeeld: 20 minuten wandelen', 'For example: walk for 20 minutes')}"></label>
-    <div class="row"><label class="field" style="flex:1"><span>${L('Hoe vaak', 'How often')}</span><select class="inp" id="hm-freq">${freqOptions(h ? `${isMonthly(h) ? 'm' : 'w'}${h.perWeek}` : 'w5')}</select></label>
+    <div class="row"><label class="field" style="flex:1"><span>${L('Hoe vaak', 'How often')}</span><select class="inp" id="hm-freq">${freqOptions(h ? `${({ month: 'm', biweek: 'b', week: 'w' })[kindOf(h)]}${h.perWeek}` : 'w5')}</select></label>
     <label class="field" style="flex:1"><span>${L('Keer op rij voor vast', 'In a row to master')}</span><select class="inp" id="hm-weeks">${[2, 3, 4, 5, 6, 8].map(v => `<option ${(h?.weeks || r.weeks) === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
     <button class="btn pc" style="--pc:${color(S.me)}" data-act="hmSave" data-h="${h?.id || ''}">${L('Opslaan', 'Save')}</button>
     ${h ? `<button class="btn ghost" data-act="hmArchive" data-h="${h.id}" style="color:var(--bad)">${L('Stoppen met deze habit', 'Stop this habit')}</button>` : ''}
@@ -955,8 +965,9 @@ function toggleHabit(hid) {
   if (perfect(S.me, d)) { setTimeout(() => celebratePerfect(d, false), 180); return; }
   const w = periodEval(h, periodStart(h, d));
   if (w.status === 'success' && w.done === w.needed) {
-    const M = isMonthly(h);
-    setTimeout(() => { Sound.play(M ? 'perfect' : 'cheer'); if (M) confetti([color(S.me), '#2F9E44', '#F59F00'], 120); toast(M ? L(`Maand gehaald voor “${h.title}”! +100 punten`, `Month done for “${h.title}”! +100 points`) : L(`Week gehaald voor “${h.title}”! +50 punten`, `Week done for “${h.title}”! +50 points`)); }, 200);
+    const K = kindOf(h), pts = ({ month: 100, biweek: 75, week: 50 })[K];
+    const what = ({ month: L('Maand', 'Month'), biweek: L('2 weken', '2 weeks'), week: L('Week', 'Week') })[K];
+    setTimeout(() => { Sound.play(K === 'week' ? 'cheer' : 'perfect'); if (K !== 'week') confetti([color(S.me), '#2F9E44', '#F59F00'], 120); toast(L(`${what} gehaald voor “${h.title}”! +${pts} punten`, `${what} done for “${h.title}”! +${pts} points`)); }, 200);
   }
   checkMastery();
 }
@@ -969,7 +980,7 @@ function celebratePerfect(d, finishing) {
 }
 function finishDay() {
   const d = S.date, me = S.me;
-  const all = habitsOf(me, d), hs = all.filter(h => !isMonthly(h)), missed = hs.filter(h => !isDone(h, d));
+  const all = habitsOf(me, d), hs = all.filter(h => !isLong(h)), missed = hs.filter(h => !isDone(h, d));
   setDay(me, d, { filledAt: Date.now() });
   const p = D().people[me]; if (!p.lastDate || p.lastDate < d) put([S.code, 'people', me], { lastDate: d });
   if (N && d === today()) try { N.markFilled(d); } catch { }
@@ -1023,19 +1034,20 @@ function seedDemo() {
     [b]: { id: b, name: 'Noor', color: '#8B5CF6', created, stepGoal: 8000, reminder: '22:00', nag: 20, remind: true } }, habits: {}, days: {}, cheers: [] };
   const H = st[code].habits;
   const add = (id, pid, s, perWeek, c, p, masteredOn = null) => { H[id] = { id, pid, title: sTitle(SUGGEST[s]), perWeek, weeks: 3, created: c, order: Object.keys(H).length, masteredOn, archived: null, _p: p }; };
-  add('h1', a, 2, 4, start, .8, addDays(start, 27));
-  add('h2', a, 5, 6, start, .74);
-  add('h3', a, 3, 5, addDays(start, 28), .82);
-  add('h4', b, 1, 6, start, .9, addDays(start, 24));
-  add('h5', b, 6, 5, start, .7);
-  add('h6', b, 8, 5, addDays(start, 25), .78);
+  add('h1', a, 3, 4, start, .8, addDays(start, 27));
+  add('h2', a, 6, 6, start, .74);
+  add('h3', a, 4, 5, addDays(start, 28), .82);
+  add('h4', b, 2, 6, start, .9, addDays(start, 24));
+  add('h5', b, 7, 5, start, .7);
+  add('h6', b, 9, 5, addDays(start, 25), .78);
+  add('h8', b, 1, 1, start, -2); H.h8.period = 'biweek';
   add('h7', a, 0, 1, start, -1); H.h7.period = 'month';
   let wa = 84.6, wb = 66.2;
   for (let d = start; d <= t; d = addDays(d, 1)) {
     for (const pid of [a, b]) {
       if (d === t && pid === a) continue;
       const skip = d !== t && rnd() < 0.05;
-      const done = {}; for (const h of Object.values(H)) if (h.pid === pid && h.created <= d) done[h.id] = h._p < 0 ? d.slice(8) === '19' : rnd() < h._p;
+      const done = {}; for (const h of Object.values(H)) if (h.pid === pid && h.created <= d) done[h.id] = h._p === -1 ? d.slice(8) === '19' : h._p === -2 ? parse(d).getDay() === 6 && rnd() < .5 : rnd() < h._p;
       const doc = { date: d, pid, done, steps: Math.round(4000 + rnd() * 9000), updated: 0 };
       if (rnd() < 0.6) doc.weight = Math.round((pid === a ? (wa -= 0.04 + (rnd() - .5) * .3) : (wb -= 0.02 + (rnd() - .5) * .25)) * 10) / 10;
       if (!skip && d !== t) doc.filledAt = parse(d).getTime() + 21.6 * 3600e3;

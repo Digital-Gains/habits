@@ -186,6 +186,8 @@ nav button[aria-current=page] svg{color:var(--me)}
 .bnote p{margin:0 0 10px}.bnote p:last-child{margin:0}
 textarea.inp{min-height:150px;resize:vertical;line-height:1.45;font-family:inherit}
 .btn.danger{color:var(--bad)}
+.rlist{margin:6px 0 0;padding-left:20px;font-weight:700;line-height:1.6}
+.btn.danger-solid{background:var(--bad);color:#fff}
 .habit.ro{cursor:default}
 .habit.ro:active{transform:none}
 .week{display:flex;gap:3px;margin-left:auto;flex:none}
@@ -241,11 +243,14 @@ textarea.inp{min-height:150px;resize:vertical;line-height:1.45;font-family:inher
 .seg{display:inline-flex;background:var(--sunk);border-radius:14px;padding:4px;gap:4px}
 .seg button{padding:8px 12px;border-radius:10px;font-weight:800;font-size:14px;min-height:38px}
 .seg button[aria-pressed=true]{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.12)}
-.sheet{overflow-x:auto;border-radius:var(--r);background:var(--card);margin-top:12px;-webkit-overflow-scrolling:touch}
+.sheet{overflow:auto;overscroll-behavior:contain;border-radius:var(--r);background:var(--card);margin-top:12px;-webkit-overflow-scrolling:touch}
 .sheet table{border-collapse:separate;border-spacing:0;font-size:13px;min-width:100%}
 .sheet th,.sheet td{padding:6px 5px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap}
 .sheet th{font-size:11px;font-weight:900;color:var(--muted);vertical-align:bottom;max-width:86px;white-space:normal;line-height:1.15;position:sticky;top:0;background:var(--card)}
 .sheet th.pg{color:#fff;background:var(--pc);border-radius:10px 10px 0 0}
+.sheet thead th{z-index:3}
+.sheet tr.h2 th{top:var(--h1,0px);box-shadow:0 1px 0 var(--line)}
+.sheet thead th:first-child{left:0;z-index:4}
 .sheet td.day{position:sticky;left:0;background:var(--card);font-weight:900;text-align:left;padding-left:12px;z-index:1}
 .sheet td.day small{color:var(--muted);font-weight:800;margin-left:3px}
 .sheet tr.today td{background:color-mix(in srgb,var(--me) 9%,var(--card))}
@@ -338,9 +343,9 @@ canvas.fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-
 </div></nav>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="modal" class="hidden" role="dialog" aria-modal="true"><div class="box" id="modalBox"></div></div>
-<script src="config.js?v=14"></script>
-<script src="vendor/firebase.js"></script>
-<script src="turtle.js?v=14"></script>
-<script src="app.js?v=14"></script>
+<script src="config.js?v=15"></script>
+<script src="vendor/firebase.js?v=2"></script>
+<script src="turtle.js?v=15"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>

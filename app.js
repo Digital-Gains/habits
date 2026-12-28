@@ -95,7 +95,8 @@ const people = () => Object.values(D().people).sort((a, b) => (a.created || 0) -
 const partnerOf = pid => people().find(p => p.id !== pid) || null;
 const color = pid => D().people[pid]?.color || COLORS[0];
 const nameOf = pid => D().people[pid]?.name || L('Iemand', 'Someone');
-const joinDate = pid => { const c = D().people[pid]?.created; return c ? ymd(new Date(c)) : today(); };
+// Where someone's history starts: when they joined, or when they last started over with a clean slate.
+const joinDate = pid => { const p = D().people[pid], c = p?.since || p?.created; return c ? ymd(new Date(c)) : today(); };
 const byOrder = (a, b) => (a.order || 0) - (b.order || 0);
 const dayKey = (d, pid) => `${d}_${pid}`;
 const dayDoc = (pid, d) => D().days[dayKey(d, pid)] || null;
@@ -344,7 +345,13 @@ function firestoreStore() {
       }, onErr));
       return () => subs.forEach(u => u());
     },
-    set(path, data) { return F.setDoc(F.doc(db, 'couples', ...path), data, { merge: true }); }
+    set(path, data) { return F.setDoc(F.doc(db, 'couples', ...path), data, { merge: true }); },
+    async delMany(code, list) {
+      if (F.writeBatch) for (let i = 0; i < list.length; i += 400) {
+        const b = F.writeBatch(db); list.slice(i, i + 400).forEach(([col, id]) => b.delete(F.doc(db, 'couples', code, col, id))); await b.commit();
+      } else if (F.deleteDoc) for (const [col, id] of list) await F.deleteDoc(F.doc(db, 'couples', code, col, id));
+      else throw new Error(L('Ververs de app en probeer het opnieuw', 'Reload the app and try again'));
+    }
   };
 }
 function memoryStore() {
@@ -361,7 +368,8 @@ function memoryStore() {
       else if (col === 'cheers') st.cheers.unshift({ id, ...data });
       else st[col][id] = deepMerge(st[col][id] || { id }, data);
       setTimeout(emit, 20);
-    }
+    },
+    async delMany(code, list) { const st = db[code]; if (st) list.forEach(([col, id]) => { if (st[col]) delete st[col][id]; }); setTimeout(emit, 20); }
   };
 }
 // Writes go to the local copy first, so the screen reacts at once; the database confirms a moment later.
@@ -610,7 +618,7 @@ const big = v => v >= 1e6 ? L(`${(v / 1e6).toLocaleString(LOC(), { maximumFracti
 // Walks through someone's history once and notes every milestone reached, with the day it happened.
 function msScan(pid) {
   const t = today(), got = [], hs = Object.values(D().habits).filter(h => h.pid === pid);
-  const add = (type, n, d, key, extra = {}) => got.push({ pid, type, n, d, key: `${pid}:${key}`, ...extra });
+  const add = (type, n, d, key, extra = {}) => got.push({ pid, type, n, d, key: `${msId(pid)}:${key}`, ...extra });
   let fill = 0, fs = null, perf = 0, ps = null, steps = 0, wk = 0, ws = null; const cnt = {}, sum = {};
   for (let d = joinDate(pid); d <= t; d = addDays(d, 1)) {
     const isT = d === t;
@@ -638,13 +646,16 @@ function msScan(pid) {
   for (const n of MS.mst.ns) if (ms.length >= n) add('mst', n, ms[n - 1], `mst${n}`);
   return { got, cur: { fill, perf, wk, cnt, sum, steps } };
 }
+// After a clean slate a person's milestones count again: their keys carry how many times they started over.
+const msId = pid => { const e = D().people[pid]?.epoch; return e ? `${pid}#${e}` : pid; };
+const bothId = () => { const p = partnerOf(S.me), e = [S.me, p?.id].filter(Boolean).sort().map(x => D().people[x]?.epoch || 0); return e.some(Boolean) ? '#' + e.join('.') : ''; };
 function msTogether() {
   const me = S.me, p = partnerOf(me); if (!p) return { got: [], cur: { tog: 0, tf: 0 } };
   const got = [], t = today(); let tog = 0, tf = 0, ts = null;
   const start = joinDate(me) > joinDate(p.id) ? joinDate(me) : joinDate(p.id);
   for (let d = start; d <= t; d = addDays(d, 1)) {
-    if (perfect(me, d) && perfect(p.id, d)) { tog++; if (MS.tog.ns.includes(tog)) got.push({ pid: 'both', type: 'tog', n: tog, d, key: `both:tog${tog}` }); }
-    if (onTime(me, d) && onTime(p.id, d)) { if (!tf) ts = d; tf++; if (MS.tf.ns.includes(tf)) got.push({ pid: 'both', type: 'tf', n: tf, d, key: `both:tf${tf}@${ts}` }); } else if (d !== t) tf = 0;
+    if (perfect(me, d) && perfect(p.id, d)) { tog++; if (MS.tog.ns.includes(tog)) got.push({ pid: 'both', type: 'tog', n: tog, d, key: `both${bothId()}:tog${tog}` }); }
+    if (onTime(me, d) && onTime(p.id, d)) { if (!tf) ts = d; tf++; if (MS.tf.ns.includes(tf)) got.push({ pid: 'both', type: 'tf', n: tf, d, key: `both${bothId()}:tf${tf}@${ts}` }); } else if (d !== t) tf = 0;
   }
   return { got, cur: { tog, tf } };
 }
@@ -843,6 +854,15 @@ function promptBook(h, d) {
 }
 
 /* ---------- views ---------- */
+// The month sheet scrolls inside the screen, so its column headers and the day column stay in view.
+function fitSheet() {
+  const sh = $('.sheet'); if (!sh) return;
+  const h1 = sh.querySelector('tr.h1'); sh.style.setProperty('--h1', (h1 ? h1.offsetHeight : 0) + 'px');
+  const nav = $('#nav'), navH = nav && !nav.classList.contains('hidden') ? nav.offsetHeight : 0;
+  const top = sh.getBoundingClientRect().top + Math.min(window.scrollY, 0);
+  sh.style.maxHeight = Math.max(280, Math.round(window.innerHeight - navH - top - 12)) + 'px';
+}
+window.addEventListener('resize', () => fitSheet());
 function render() {
   S.pending = false;
   const scr = S.screen;
@@ -856,7 +876,9 @@ function render() {
   else if (scr === 'invite') html = viewInvite();
   else if (scr === 'install') html = viewInstall();
   else html = ({ today: viewToday, month: viewMonth, progress: viewProgress, library: viewLibrary, settings: viewSettings }[S.view] || viewToday)();
+  const sh0 = $('.sheet'), keep = sh0 ? [sh0.scrollTop, sh0.scrollLeft] : null;
   app.innerHTML = html;
+  const sh1 = $('.sheet'); if (sh1) { fitSheet(); if (keep) { sh1.scrollTop = keep[0]; sh1.scrollLeft = keep[1]; } }
   const main = scr === 'main';
   $('#nav').classList.toggle('hidden', !main);
   const labels = { today: L('Vandaag', 'Today'), month: L('Maand', 'Month'), progress: L('Voortgang', 'Progress'), library: L('Boeken', 'Books'), settings: L('Instellingen', 'Settings') };
@@ -1047,7 +1069,7 @@ function viewMonth() {
   const first = `${m}-01`, last = `${m}-${pad(days)}`;
   const cols = shown.map(p => ({ p, hs: Object.values(D().habits).filter(h => h.pid === p.id && h.created <= last && (!h.archived || h.archived > first)).sort(byOrder) }));
   const seg = `<div class="seg" role="group" aria-label="${L('Wie', 'Who')}">${[{ id: 'both', name: L('Samen', 'Both') }, ...ppl].map(p => `<button data-act="monthWho" data-w="${p.id}" aria-pressed="${who === p.id}">${esc(p.name)}</button>`).join('')}</div>`;
-  let head1 = '<tr><th></th>', head2 = `<tr><th style="text-align:left;padding-left:12px">${L('Dag', 'Day')}</th>`;
+  let head1 = '<tr class="h1"><th></th>', head2 = `<tr class="h2"><th style="text-align:left;padding-left:12px">${L('Dag', 'Day')}</th>`;
   for (const c of cols) {
     head1 += `<th class="pg sep" style="--pc:${c.p.color}" colspan="${c.hs.length + 2}">${esc(c.p.name)}</th>`;
     head2 += `<th class="sep">kg</th><th>${L('Stap', 'Steps')}</th>${c.hs.map(h => `<th title="${esc(htitle(h))}">${esc(htitle(h).length > 16 ? htitle(h).slice(0, 15) + '…' : htitle(h))}${isLong(h) ? ` <span style="font-weight:700">(${isMonthly(h) ? L('mnd', 'mo') : L('2 wk', '2 wk')})</span>` : ''}</th>`).join('')}`;
@@ -1213,6 +1235,9 @@ function viewSettings() {
     <div class="row"><label class="field" style="flex:1"><span>${L('Habits tegelijk in opbouw', 'Habits in progress at once')}</span>${sel('set-sl', 'startSlots', [1, 2, 3, 4].map(v => [v, v]), r.startSlots)}</label>
     <label class="field" style="flex:1"><span>${L('Weken op rij voor vast', 'Weeks in a row to master')}</span>${sel('set-wk', 'weeks', [2, 3, 4, 5, 6, 8].map(v => [v, v]), r.weeks)}</label></div>
     <p class="small muted">${L('Deze spelregels gelden voor jullie allebei.', 'These rules apply to both of you.')}</p></section>
+  <section class="card"><h3 style="font-size:20px">${L('Opnieuw beginnen', 'Start over')}</h3>
+    <p class="small muted" style="margin-top:4px">${L('Met een schone lei beginnen: je stelt je doelen opnieuw in en begint weer bij nul.', 'Start with a clean slate: set your goals again and begin from zero.')}</p>
+    <button class="btn ghost danger" data-act="resetAsk">${L('Schone lei', 'Clean slate')}</button></section>
   <section class="card"><h3 style="font-size:20px">${L('Dit toestel', 'This device')}</h3>
     <label class="field" style="margin-top:0"><span>${L('Donkere modus', 'Dark mode')}</span>${sel('set-theme', 'theme', [['auto', L("Alleen 's avonds en 's nachts (21:00–07:00)", 'Evenings and nights only (21:00–07:00)')], ['light', L('Nooit', 'Never')], ['system', L('Zoals mijn telefoon', 'Like my phone')], ['dark', L('Altijd', 'Always')]], LS.get('theme', 'auto'))}</label>
     <label class="litem" style="margin-top:10px"><span class="t">${L('Geluiden', 'Sounds')}</span><input type="checkbox" id="set-snd" data-chg="sound" ${S.sound ? 'checked' : ''} style="width:24px;height:24px"></label>
@@ -1290,10 +1315,11 @@ const ACT = {
     const own = ($('#ob-own')?.value || '').trim();
     const list = (S.ob.sel || []).map(i => ({ t: SUGGEST[i].steps ? '' : sTitle(SUGGEST[i]), w: SUGGEST[i].w, p: SUGGEST[i].p, x: amtX(SUGGEST[i]) }));
     if (own && (S.ob.amb || list.length < rules().startSlots)) list.push({ t: own, w: 5 });
-    if (S.ob.amb) put([S.code, 'people', S.me], { ambitious: true });
+    put([S.code, 'people', S.me], { ambitious: !!S.ob.amb });
     if (!list.length) { toast(L('Kies minstens één habit', 'Choose at least one habit')); return; }
     list.forEach((s, i) => addHabit(s.t, s.w, rules().weeks, i, s.p, s.x));
-    if (S.ob.creator && !partnerOf(S.me)) S.screen = 'invite';
+    if (S.ob.reset) { S.screen = 'main'; S.view = 'today'; S.date = today(); afterData(); setTimeout(() => toast(L('Schone lei! Succes met je nieuwe doelen 💪', 'Clean slate! Good luck with your new goals 💪'), 4000), 300); }
+    else if (S.ob.creator && !partnerOf(S.me)) S.screen = 'invite';
     else if (IOS && !STANDALONE && !N) { S.screen = 'install'; try { navigator.clipboard?.writeText(`${inviteLink()}&p=${S.me}`); } catch { } }
     else S.screen = 'main';
     render();
@@ -1302,6 +1328,36 @@ const ACT = {
   day: el => { const n = +el.dataset.n; const d = addDays(S.date, n); if (d > today()) return; S.date = d; S.followToday = d === today(); requestSteps(d); render(); },
   goto: el => { S.date = el.dataset.d; S.followToday = false; S.view = 'today'; requestSteps(S.date); render(); },
   toggle: el => toggleHabit(el.dataset.h),
+  resetAsk: () => {
+    S.resetSure = false;
+    const p = partnerOf(S.me), nb = booksOf(S.me).length;
+    const li = t => `<li>${t}</li>`;
+    modal(`<div class="tbig">${Turtle.svg({ mood: 'idle', plates: 0, color: color(S.me), size: 130 })}</div>
+      <h3 style="text-align:center;margin-top:4px">${L('Met een schone lei beginnen?', 'Start with a clean slate?')}</h3>
+      <p>${L('Dit wordt gewist, alleen van jou:', 'This gets erased, only yours:')}</p>
+      <ul class="rlist">${li(L('je habits en doelen', 'your habits and goals'))}${li(L('alle vinkjes, gewicht en stappen', 'all ticks, weight and steps'))}${li(L('je reeksen, schilden, mijlpalen en strafpot', 'your streaks, shells, milestones and penalty pot'))}</ul>
+      ${nb ? `<label class="toggle" style="margin-top:10px"><span class="t">${L(`Ook mijn ${nb} ${nb === 1 ? 'boek' : 'boeken'} wissen`, `Also erase my ${nb} ${nb === 1 ? 'book' : 'books'}`)}<small>${L('Anders blijft je bibliotheek staan', 'Otherwise your library stays')}</small></span><input type="checkbox" id="reset-books"></label>` : ''}
+      <p class="small muted" style="margin-top:10px">${p ? L(`${esc(p.name)} houdt alles; jullie blijven gekoppeld. Je instellingen, zoals herinneringen, blijven ook staan.`, `${esc(p.name)} keeps everything; you stay linked. Your settings, like reminders, stay too.`) : L('Je instellingen, zoals herinneringen, blijven staan.', 'Your settings, like reminders, stay.')} ${L('Dit kun je niet ongedaan maken.', "This can't be undone.")}</p>
+      <button class="btn danger-solid" data-act="resetGo">${L('Wis alles en begin opnieuw', 'Erase everything and start over')}</button>
+      <button class="btn ghost" data-act="close">${L('Annuleren', 'Cancel')}</button>`);
+  },
+  resetGo: async el => {
+    if (!S.resetSure) { S.resetSure = true; el.textContent = L('Zeker weten? Tik nog een keer', 'Sure? Tap again'); return; }
+    el.disabled = true; el.textContent = L('Bezig met wissen…', 'Erasing…');
+    const me = S.me, d = D(), books = !!$('#reset-books')?.checked;
+    const list = [
+      ...Object.values(d.habits).filter(h => h.pid === me).map(h => ['habits', h.id]),
+      ...Object.entries(d.days).filter(([, v]) => v.pid === me).map(([k]) => ['days', k]),
+      ...(books ? Object.values(d.books || {}).filter(b => b.pid === me).map(b => ['books', b.id]) : [])
+    ];
+    try { await S.store.delMany(S.code, list); }
+    catch (e) { el.disabled = false; S.resetSure = false; el.textContent = L('Wis alles en begin opnieuw', 'Erase everything and start over'); toast(L('Wissen mislukt: ', 'Could not erase: ') + (e.code || e.message)); return; }
+    list.forEach(([col, id]) => { if (d[col]) delete d[col][id]; }); DV++;
+    put([S.code, 'people', me], { since: Date.now(), lastDate: null, epoch: (d.people[me]?.epoch || 0) + 1 });
+    LS.set('cracksSeen', []); S.tPrev = {}; S.tAnim = {};
+    closeModal();
+    S.ob = { reset: true, amb: ambitious(me), sel: [] }; S.screen = 'pick'; window.scrollTo(0, 0); render();
+  },
   libP: el => { S.libP = el.dataset.p; render(); },
   bookNew: () => openBookModal(null),
   bookOpen: el => openBook(el.dataset.b),

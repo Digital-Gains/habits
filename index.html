@@ -116,6 +116,14 @@ nav button[aria-current=page] svg{color:var(--me)}
 .sheet .cv{display:inline-block;min-width:22px;height:22px;line-height:22px;padding:0 5px;border-radius:7px;font-weight:900;font-size:12px}
 .sheet .cv.d{background:var(--good);color:#fff}
 .sheet .cv.m{background:var(--badbg);color:var(--bad)}
+.msrow{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--sunk)}
+.msrow .e{font-size:22px;flex:none;width:28px;text-align:center}
+.msrow .t{flex:1;min-width:0;font-weight:800;line-height:1.25}
+.msrow .t small{display:block;color:var(--muted);font-size:12px;font-weight:700;margin-top:2px}
+.msrow .bar{margin-top:6px}
+.msrow .bar i{background:var(--pc)}
+.msrow b{flex:none;font-size:13px;font-weight:900;color:var(--muted)}
+.mh{font-size:14px;margin:14px 0 0;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .habit.ro{cursor:default}
 .habit.ro:active{transform:none}
 .week{display:flex;gap:3px;margin-left:auto;flex:none}
@@ -267,8 +275,8 @@ canvas.fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-
 </div></nav>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="modal" class="hidden" role="dialog" aria-modal="true"><div class="box" id="modalBox"></div></div>
-<script src="config.js?v=9"></script>
+<script src="config.js?v=10"></script>
 <script src="vendor/firebase.js"></script>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

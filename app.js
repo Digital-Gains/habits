@@ -438,6 +438,7 @@ function checkMastery() {
       if (h.masteredOn >= addDays(today(), -3)) setTimeout(() => celebrateMastery(h), 400);
     }
   }
+  checkMilestones();
 }
 function celebrateMastery(h) {
   const mine = h.pid === S.me, wk = weeksNeeded(h);
@@ -468,6 +469,186 @@ function checkFails() {
     <div class="list">${items.map(i => `<div class="litem" style="background:var(--badbg)"><span class="t">${esc(i.habit)}<div class="small muted">${esc(i.label)}</div></span><b style="color:var(--bad)">${i.misses}× ${L('gemist', 'missed')}</b></div>`).join('')}</div>
     <p style="font-weight:800;margin-top:14px">${L('Strafpot', 'Penalty pot')}: <span style="color:var(--bad)">+${euro(total)}</span></p>
     <button class="btn" data-act="close">${L('Deze week beter', 'Better this week')}</button>`, true);
+}
+
+/* ---------- milestones: short and long ones, each celebrated once, with a word of encouragement ---------- */
+// tier 1 = a toast, 2 = a modal, 3 = a big modal.
+const MS = {
+  fill: { e: '🔥', ns: [3, 7, 14, 30, 50, 100, 200, 365], tier: n => n < 7 ? 1 : n < 30 ? 2 : 3 },
+  perf: { e: '⭐', ns: [3, 5, 7, 14, 30, 60, 100], tier: n => n < 7 ? 1 : n < 14 ? 2 : 3 },
+  pw: { e: '🗓️', tier: () => 1 },
+  wks: { e: '🗓️', ns: [2, 4, 8, 12, 26, 52], tier: n => n < 4 ? 2 : 3 },
+  cnt: { e: '🏅', tier: (n, i) => i < 2 ? 1 : i < 3 ? 2 : 3 },
+  sum: { e: '💪', tier: (n, i) => i < 1 ? 1 : i < 2 ? 2 : 3 },
+  steps: { e: '👟', ns: [1e5, 2.5e5, 5e5, 1e6, 2.5e6, 5e6, 1e7], tier: n => n < 2.5e5 ? 1 : n < 1e6 ? 2 : 3 },
+  tog: { e: '💞', ns: [1, 5, 10, 25, 50, 100, 200], tier: n => n < 10 ? 1 : n < 25 ? 2 : 3 },
+  tf: { e: '🤝', ns: [7, 14, 30, 100, 365], tier: n => n < 30 ? 2 : 3 },
+  mst: { e: '🏆', ns: [3, 5, 10, 15], tier: n => n < 5 ? 2 : 3 },
+  lvl: { e: '🚀', tier: n => n % 5 ? 1 : 2 }
+};
+const CNT_W = [10, 25, 50, 100, 200, 365, 500, 1000], CNT_L = [3, 6, 12, 24, 52];
+const msTier = m => MS[m.type].tier(m.n, m.i);
+const byTier = (a, b) => msTier(b) - msTier(a) || (a.d < b.d ? 1 : -1);
+// Totals for an amount habit: round numbers from ten times the (first) minimum upwards.
+const firstMin = h => ((h.targets || []).slice().sort((a, b) => a.from < b.from ? -1 : 1)[0] || {}).v || 1;
+const niceSeq = min => { const out = []; for (let k = -2; k < 9; k++) for (const m of [1, 2.5, 5]) { const v = Math.round(m * 10 ** k * 100) / 100; if (v >= 10 * min - 1e-9) out.push(v); } return out.slice(0, 10); };
+const big = v => v >= 1e6 ? L(`${(v / 1e6).toLocaleString(LOC(), { maximumFractionDigits: 1 })} mln`, `${(v / 1e6).toLocaleString(LOC(), { maximumFractionDigits: 1 })}M`) : v >= 1e4 ? `${Math.round(v / 1e3)}k` : fmtAmt(v);
+
+// Walks through someone's history once and notes every milestone reached, with the day it happened.
+function msScan(pid) {
+  const t = today(), got = [], hs = Object.values(D().habits).filter(h => h.pid === pid);
+  const add = (type, n, d, key, extra = {}) => got.push({ pid, type, n, d, key: `${pid}:${key}`, ...extra });
+  let fill = 0, fs = null, perf = 0, ps = null, steps = 0, wk = 0, ws = null; const cnt = {}, sum = {};
+  for (let d = joinDate(pid); d <= t; d = addDays(d, 1)) {
+    const isT = d === t;
+    if (onTime(pid, d)) { if (!fill) fs = d; fill++; if (MS.fill.ns.includes(fill)) add('fill', fill, d, `fill${fill}@${fs}`); } else if (!isT) fill = 0;
+    if (perfect(pid, d)) { if (!perf) ps = d; perf++; if (MS.perf.ns.includes(perf)) add('perf', perf, d, `perf${perf}@${ps}`); } else if (!isT) perf = 0;
+    for (const h of habitsOf(pid, d)) {
+      if (isDone(h, d)) { const c = cnt[h.id] = (cnt[h.id] || 0) + 1, i = (isLong(h) ? CNT_L : CNT_W).indexOf(c); if (i >= 0) add('cnt', c, d, `cnt${c}:${h.id}`, { h, i }); }
+      if (isAmount(h)) { const b = sum[h.id] || 0, v = sum[h.id] = Math.round((b + (amtOf(h, d) || 0)) * 100) / 100; niceSeq(firstMin(h)).forEach((x, i) => { if (b < x && v >= x) add('sum', x, d, `sum${x}:${h.id}`, { h, i }); }); }
+    }
+    const sb = steps; steps += dayDoc(pid, d)?.steps || 0;
+    for (const x of MS.steps.ns) if (sb < x && steps >= x) add('steps', x, d, `steps${x}`);
+  }
+  // A perfect week: every weekly habit reached its target. Counts as soon as it happens, even mid-week.
+  const weekly = hs.filter(h => kindOf(h) === 'week');
+  for (let m = monday(joinDate(pid)); m <= t; m = addDays(m, 7)) {
+    const ev = weekly.map(h => periodEval(h, m)).filter(w => !w.skip && !w.partial), isCur = addDays(m, 6) >= t;
+    if (ev.length && ev.every(w => w.status === 'success')) {
+      if (!wk) ws = m; wk++; const d = isCur ? t : addDays(m, 6);
+      add('pw', 1, d, `pw@${m}`, { cur: isCur });
+      if (MS.wks.ns.includes(wk)) add('wks', wk, d, `wks${wk}@${ws}`);
+    } else if (!isCur) wk = 0;
+  }
+  const ms = hs.filter(h => h.masteredOn).map(h => h.masteredOn).sort();
+  for (const n of MS.mst.ns) if (ms.length >= n) add('mst', n, ms[n - 1], `mst${n}`);
+  return { got, cur: { fill, perf, wk, cnt, sum, steps } };
+}
+function msTogether() {
+  const me = S.me, p = partnerOf(me); if (!p) return { got: [], cur: { tog: 0, tf: 0 } };
+  const got = [], t = today(); let tog = 0, tf = 0, ts = null;
+  const start = joinDate(me) > joinDate(p.id) ? joinDate(me) : joinDate(p.id);
+  for (let d = start; d <= t; d = addDays(d, 1)) {
+    if (perfect(me, d) && perfect(p.id, d)) { tog++; if (MS.tog.ns.includes(tog)) got.push({ pid: 'both', type: 'tog', n: tog, d, key: `both:tog${tog}` }); }
+    if (onTime(me, d) && onTime(p.id, d)) { if (!tf) ts = d; tf++; if (MS.tf.ns.includes(tf)) got.push({ pid: 'both', type: 'tf', n: tf, d, key: `both:tf${tf}@${ts}` }); } else if (d !== t) tf = 0;
+  }
+  return { got, cur: { tog, tf } };
+}
+function msText(m) {
+  const tier = msTier(m), pick = a => a[[...m.key].reduce((x, c) => x + c.charCodeAt(0), 0) % a.length];
+  const by = (t1, t2, t3) => pick(tier === 1 ? t1 : tier === 2 ? t2 : t3);
+  const ht = m.h ? htitle(m.h) : '';
+  switch (m.type) {
+    case 'fill': return { t: L(`${m.n} dagen op rij ingevuld`, `${m.n} days in a row filled in`), x: by(
+      [L('Goed bezig. Morgen weer?', 'Nice going. Same again tomorrow?'), L('Lekker begin. Hou dit vast.', 'Great start. Hold on to this.')],
+      [L('Zo groeit een gewoonte: dag na dag.', 'This is how a habit grows: day after day.'), L('Geen dag overgeslagen. Daar komt vooruitgang van.', "Not one day skipped. That's where progress comes from.")],
+      [L('Dit is geen toeval meer. Dit ben jij.', "This isn't luck any more. This is you."), L('Wat een reeks. Hier mag je trots op zijn.', 'What a streak. Be proud of this.')]) };
+    case 'perf': return { t: L(`${m.n} perfecte dagen op rij`, `${m.n} perfect days in a row`), x: by(
+      [L('Alles af, dag na dag.', 'Everything done, day after day.'), L('Niks gemist. Lekker!', 'Nothing missed. Lovely!')],
+      [L('Al je habits, elke dag, een week lang. Topprestatie.', 'All your habits, every day, for a week. Top work.')],
+      [L('Ongekend. Al je habits, elke dag.', 'Remarkable. All your habits, every single day.'), L('Dit is discipline. Respect.', 'This is discipline. Respect.')]) };
+    case 'pw': return { t: L('Week compleet', 'Week complete'), x: m.cur ? L('Al je weekdoelen gehaald, en de week is nog niet eens om.', "All your weekly goals done, and the week isn't even over.") : L('Al je weekdoelen gehaald.', 'All your weekly goals done.') };
+    case 'wks': return { t: L(`${m.n} perfecte weken op rij`, `${m.n} perfect weeks in a row`), x: by([], [L('Week na week al je doelen. Dit wordt de nieuwe normaal.', 'Every goal, week after week. This is becoming normal.')], [L('Maandenlang alles gehaald. Indrukwekkend.', 'Every goal for months. Impressive.')]) };
+    case 'cnt': return { t: `${m.n}× “${ht}”`, x: by([L('Je bouwt iets op.', "You're building something."), L('Elke keer telt.', 'Every time counts.')], [L('Dit doe je niet meer per ongeluk.', "You don't do this by accident any more.")], [L('Dit hoort nu gewoon bij je leven.', 'This is simply part of your life now.')]) };
+    case 'sum': return { t: L(`${fmtAmt(m.n)} ${m.h.unit || ''} in totaal`, `${fmtAmt(m.n)} ${m.h.unit || ''} in total`).replace('  ', ' '), x: (ht.toLowerCase() === String(m.h.unit || '').toLowerCase() ? '' : `“${ht}”. `) + by([L('Het telt allemaal op.', 'It all adds up.')], [L('Kijk eens hoeveel dat al is.', 'Look how much that is already.')], [L('Wat een totaal. Echt indrukwekkend.', 'What a total. Truly impressive.')]) };
+    case 'steps': return { t: L(`${big(m.n)} stappen in totaal`, `${big(m.n)} steps in total`), x: L(`Dat is ongeveer ${num(m.n * 0.00075)} km lopen.`, `That's about ${num(m.n * 0.00075)} km of walking.`) };
+    case 'tog': return { t: m.n === 1 ? L('Samen een perfecte dag', 'A perfect day together') : L(`${m.n} perfecte dagen samen`, `${m.n} perfect days together`), x: by([L('Jullie trekken elkaar omhoog.', 'You lift each other up.')], [L('Wat een team.', 'What a team.')], [L('Samen sterk. Dit is echt iets van jullie samen.', 'Stronger together. This is truly yours.')]) };
+    case 'tf': return { t: L(`Samen ${m.n} dagen op rij ingevuld`, `${m.n} days in a row filled in, together`), x: L('Geen van beiden een dag overgeslagen. Teamwerk.', 'Neither of you skipped a day. Teamwork.') };
+    case 'mst': return { t: L(`${m.n} gewoontes vast`, `${m.n} habits mastered`), x: L('Je verzameling groeit.', 'Your collection is growing.') };
+    case 'lvl': return { t: L(`Niveau ${m.n}`, `Level ${m.n}`), x: L('Op naar het volgende.', 'On to the next one.') };
+  }
+  return { t: '', x: '' };
+}
+// A toast waits for the one on screen, so two celebrations don't overwrite each other.
+function toastQ(msg, ms = 3800) { if ($('#toast').classList.contains('on')) { setTimeout(() => toastQ(msg, ms), 1400); return; } toast(msg, ms); }
+function msShow(list) {
+  const top = list[0], tier = msTier(top), mine = top.pid === S.me || top.pid === 'both', tx = msText(top);
+  const pc = top.pid === 'both' ? color(S.me) : color(top.pid);
+  if (mine && list.length === 1 && tier === 1) { Sound.play('cheer'); buzz(25); confetti([pc, '#16A766', '#F08C00'], 60); toastQ(`${MS[top.type].e} ${tx.t}! ${tx.x}`); return; }
+  Sound.play(tier === 3 ? 'unlock' : 'perfect'); buzz(tier === 3 ? 90 : 50); confetti([pc, '#16A766', '#F08C00', '#ffffff'], tier === 3 ? 260 : 140);
+  const others = list.slice(1).map(m => `<div class="msrow"><span class="e">${MS[m.type].e}</span><span class="t">${esc(msText(m).t)}</span></div>`).join('');
+  modal(`<div class="big">${MS[top.type].e}</div>
+    ${mine ? '' : `<p class="small muted" style="text-align:center;margin:8px 0 0">${esc(nameOf(top.pid))}</p>`}
+    <h3 style="text-align:center;margin-top:10px">${esc(tx.t)}${tier === 3 ? '!' : ''}</h3>
+    <p style="text-align:center">${mine ? esc(tx.x) : L(`${esc(nameOf(top.pid))} is goed bezig. Laat het even weten!`, `${esc(nameOf(top.pid))} is doing great. Let them know!`)}</p>
+    ${others ? `<p class="small muted" style="margin:14px 0 0">${L('En ook:', 'And also:')}</p><div class="list" style="margin-top:6px">${others}</div>` : ''}
+    ${mine ? `<button class="btn good" data-act="close">${L('Door!', 'Onwards!')}</button>` : `<button class="btn good" data-act="msCheer">${I.hand} ${L('High five sturen', 'Send a high five')}</button><button class="btn ghost" data-act="close">${L('Later', 'Later')}</button>`}`, true);
+}
+function checkMilestones() { clearTimeout(S.msT); S.msT = setTimeout(runMilestones, 1100); }
+function runMilestones() {
+  if (S.screen !== 'main' || !S.me || !D().people[S.me]) return;
+  const seen = LS.get('ms', {}), init = LS.get('msInit') === S.code, t = today(), recent = addDays(t, -2), p = partnerOf(S.me);
+  const all = [...msScan(S.me).got, ...(p ? msScan(p.id).got : []), ...msTogether().got];
+  const fresh = [];
+  for (const m of all) { if (seen[m.key]) continue; seen[m.key] = 1; if (init && m.d >= recent) fresh.push(m); }
+  const lv = levelOf(xpOf(S.me)).lvl;
+  for (let n = 2; n <= lv; n++) { const k = `${S.me}:lvl${n}`; if (!seen[k]) { seen[k] = 1; if (init && n === lv) fresh.push({ pid: S.me, type: 'lvl', n, d: t, key: k }); } }
+  LS.set('ms', seen);
+  if (!init) {
+    // First time with milestones on this device: no flood of old ones, one overview instead.
+    LS.set('msInit', S.code);
+    const mineAll = msDedupe(all.filter(m => m.pid === S.me || m.pid === 'both'));
+    if (mineAll.length) {
+      const best = mineAll.slice().sort(byTier).slice(0, 3);
+      modal(`<div class="big">🎉</div><h3 style="text-align:center;margin-top:10px">${L('Nieuw: mijlpalen', 'New: milestones')}</h3>
+        <p style="text-align:center">${L(`Je hebt er al ${mineAll.length} gehaald. Vanaf nu krijg je bij elke nieuwe mijlpaal een seintje.`, `You've already reached ${mineAll.length}. From now on you'll hear about every new one.`)}</p>
+        <div class="list">${best.map(m => `<div class="msrow"><span class="e">${MS[m.type].e}</span><span class="t">${esc(msText(m).t)}</span></div>`).join('')}</div>
+        <button class="btn good" data-act="msGo">${L('Bekijk ze bij Voortgang', 'See them in Progress')}</button><button class="btn ghost" data-act="close">${L('Later', 'Later')}</button>`, true);
+    }
+    return;
+  }
+  const mine = fresh.filter(m => m.pid === S.me || m.pid === 'both').sort(byTier);
+  const theirs = fresh.filter(m => m.pid !== S.me && m.pid !== 'both' && msTier(m) > 1).sort(byTier);
+  if (mine.length) msShow(mine);
+  if (theirs.length) setTimeout(() => msShow(theirs), mine.length ? 600 : 0);
+}
+// Streaks can be reached again after a break: in the list each one shows once, with how often.
+function msDedupe(list) {
+  const map = new Map();
+  for (const m of list) { const k = `${m.type}${m.n}${m.h?.id || ''}`; const x = map.get(k); if (!x) map.set(k, { ...m, times: 1 }); else { x.times++; if (m.d > x.d) x.d = m.d; } }
+  return [...map.values()];
+}
+// What's next: the closest few milestones, with progress.
+function msNext(pid, cur) {
+  const out = [], nx = (ns, v) => ns.find(n => n > v);
+  const push = (e, t, v, n, fmt = num) => { if (n) out.push({ e, t, v, n, f: v / n, fmt }); };
+  let n = nx(MS.fill.ns, cur.fill); push('🔥', L(`${n} dagen op rij ingevuld`, `${n} days in a row filled in`), cur.fill, n);
+  n = nx(MS.perf.ns, cur.perf); push('⭐', L(`${n} perfecte dagen op rij`, `${n} perfect days in a row`), cur.perf, n);
+  if (cur.wk) { n = nx(MS.wks.ns, cur.wk); push('🗓️', L(`${n} perfecte weken op rij`, `${n} perfect weeks in a row`), cur.wk, n); }
+  for (const h of currentHabits(pid)) {
+    const c = cur.cnt[h.id] || 0; n = nx(isLong(h) ? CNT_L : CNT_W, c); push('🏅', `${n}× “${htitle(h)}”`, c, n);
+    if (isAmount(h)) { const v = cur.sum[h.id] || 0; n = nx(niceSeq(firstMin(h)), v); push('💪', `${fmtAmt(n)} ${h.unit || ''}`.trim() + L(' in totaal', ' in total'), v, n, big); }
+  }
+  if (cur.steps) { n = nx(MS.steps.ns, cur.steps); push('👟', L(`${big(n)} stappen in totaal`, `${big(n)} steps in total`), cur.steps, n, big); }
+  return out.sort((a, b) => b.f - a.f).slice(0, 3);
+}
+function msCard(p, sc, extra = '') {
+  const got = msDedupe(sc.got).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : msTier(b) - msTier(a));
+  const showAll = S.msAll?.[p.id], shown = showAll ? got : got.slice(0, 5);
+  const next = msNext(p.id, sc.cur);
+  const nrows = next.map(x => `<div class="msrow"><span class="e">${x.e}</span><span class="t">${esc(x.t)}<div class="bar"><i style="width:${Math.max(3, Math.round(x.f * 100))}%"></i></div></span><b>${x.fmt(x.v)}/${x.fmt(x.n)}</b></div>`).join('');
+  const grows = shown.map(m => `<div class="msrow got"><span class="e">${MS[m.type].e}</span><span class="t">${esc(msText(m).t)}<small>${esc(shortDate(m.d))}${m.times > 1 ? ` · ${m.times}×` : ''}</small></span></div>`).join('');
+  return `<section class="card person" style="--pc:${p.color}">
+    <div class="chead"><span class="avatar">${esc(initial(p.name))}</span><div style="flex:1"><div class="name">${esc(p.name)}</div><div class="sub">${plural(got.length, 'mijlpaal gehaald', 'mijlpalen gehaald', 'milestone reached', 'milestones reached')}</div></div></div>
+    ${nrows ? `<h3 class="mh">${L('Bijna', 'Coming up')}</h3><div class="list">${nrows}</div>` : ''}
+    <h3 class="mh">${L('Gehaald', 'Reached')}</h3>${grows ? `<div class="list">${grows}</div>` : `<p class="small muted">${L('Je eerste mijlpaal komt eraan: vul 3 dagen op rij in.', 'Your first milestone is close: fill in 3 days in a row.')}</p>`}
+    ${got.length > 5 ? `<button class="btn ghost" data-act="msAll" data-p="${p.id}">${showAll ? L('Minder tonen', 'Show less') : L(`Alle ${got.length} tonen`, `Show all ${got.length}`)}</button>` : ''}${extra}</section>`;
+}
+function msTogetherCard() {
+  const p = partnerOf(S.me); if (!p) return '';
+  const tg = msTogether(), got = msDedupe(tg.got).sort((a, b) => a.d < b.d ? 1 : -1).slice(0, 4);
+  const nt = MS.tog.ns.find(n => n > tg.cur.tog), nf = MS.tf.ns.find(n => n > tg.cur.tf);
+  const rows = [nt && `<div class="msrow"><span class="e">💞</span><span class="t">${esc(nt === 1 ? L('Samen een perfecte dag', 'A perfect day together') : L(`${nt} perfecte dagen samen`, `${nt} perfect days together`))}<div class="bar"><i style="width:${Math.max(3, Math.round(tg.cur.tog / nt * 100))}%"></i></div></span><b>${tg.cur.tog}/${nt}</b></div>`,
+    nf && `<div class="msrow"><span class="e">🤝</span><span class="t">${esc(L(`Samen ${nf} dagen op rij ingevuld`, `${nf} days in a row filled in, together`))}<div class="bar"><i style="width:${Math.max(3, Math.round(tg.cur.tf / nf * 100))}%"></i></div></span><b>${tg.cur.tf}/${nf}</b></div>`].filter(Boolean).join('');
+  return `<section class="card" style="--pc:${color(S.me)}"><h3 style="font-size:20px">${L('Samen', 'Together')}</h3>
+    <h3 class="mh">${L('Bijna', 'Coming up')}</h3><div class="list">${rows}</div>
+    ${got.length ? `<h3 class="mh">${L('Gehaald', 'Reached')}</h3><div class="list">${got.map(m => `<div class="msrow got"><span class="e">${MS[m.type].e}</span><span class="t">${esc(msText(m).t)}<small>${esc(shortDate(m.d))}${m.times > 1 ? ` · ${m.times}×` : ''}</small></span></div>`).join('')}</div>` : ''}</section>`;
+}
+// After finishing the day: a nudge when a milestone is one day away.
+function msNudge() {
+  const c = msScan(S.me).cur, nf = MS.fill.ns.find(n => n > c.fill), np = MS.perf.ns.find(n => n > c.perf);
+  if (nf && nf - c.fill === 1) toastQ(L(`🔥 Vul morgen in en je staat op ${nf} dagen op rij!`, `🔥 Fill in tomorrow and you'll be at ${nf} days in a row!`));
+  else if (perfect(S.me, today()) && np && np - c.perf === 1) toastQ(L(`⭐ Morgen weer alles? Dan heb je ${np} perfecte dagen op rij.`, `⭐ Everything again tomorrow? That makes ${np} perfect days in a row.`));
 }
 
 /* ---------- views ---------- */
@@ -754,7 +935,9 @@ function viewProgress() {
     <div class="pot">${pots.map(x => `<div class="potrow"><span>${esc(x.p.name)}</span><div class="bar"><i style="width:${Math.round(x.amt / maxPot * 100)}%"></i></div><span class="amt">${euro(x.amt)}</span></div>`).join('')}</div>
     ${leader ? `<p style="font-weight:800;margin:12px 0 0">${esc(leader.p.name)} ${L('trakteert als het zo blijft.', 'is buying if it stays like this.')}</p>` : ''}</section>`;
   return `<div class="top"><div class="grow"><h1>${L('Voortgang', 'Progress')}</h1><div class="muted small">${L('Punten, reeksen en de strafpot', 'Points, streaks and the penalty pot')}</div></div></div>
-    ${demoBanner()}<div class="grid2">${cards}</div><h2 class="sec">${L('Samen', 'Together')}</h2><div class="grid2">${potCard}${chartCard('weight')}${chartCard('steps')}</div>`;
+    ${demoBanner()}<div class="grid2">${cards}</div>
+    <h2 class="sec" id="ms">${L('Mijlpalen', 'Milestones')}</h2><div class="grid2">${ppl.map(p => msCard(p, msScan(p.id))).join('')}${msTogetherCard()}</div>
+    <h2 class="sec">${L('Samen', 'Together')}</h2><div class="grid2">${potCard}${chartCard('weight')}${chartCard('steps')}</div>`;
 }
 function chartCard(kind) {
   const ppl = people(), t = today();
@@ -925,6 +1108,9 @@ const ACT = {
   day: el => { const n = +el.dataset.n; const d = addDays(S.date, n); if (d > today()) return; S.date = d; S.followToday = d === today(); requestSteps(d); render(); },
   goto: el => { S.date = el.dataset.d; S.followToday = false; S.view = 'today'; requestSteps(S.date); render(); },
   toggle: el => toggleHabit(el.dataset.h),
+  msAll: el => { S.msAll = S.msAll || {}; S.msAll[el.dataset.p] = !S.msAll[el.dataset.p]; render(); },
+  msGo: () => { closeModal(); go('progress'); setTimeout(() => $('#ms')?.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth' }), 120); },
+  msCheer: () => { closeModal(); ACT.cheer(); },
   focusAmt: (el, e) => { if (e.target.closest('input')) return; const i = $(`#a-${el.dataset.h}`); if (i) { i.focus(); i.select(); } },
   amtAdd: el => { const h = D().habits[el.dataset.h]; if (!h) return; setAmount(h, S.date, Math.round(((amtOf(h, S.date) || 0) + stepOf(h)) * 100) / 100, true); },
   focusSteps: () => { const i = $('#s-in'); if (i) { i.scrollIntoView({ block: 'center', behavior: REDUCED ? 'auto' : 'smooth' }); setTimeout(() => i.focus(), 250); } toast(L('Deze vinkt zichzelf af zodra je stappen het doel halen.', 'This ticks itself once your steps reach the goal.'), 3000); },
@@ -1106,6 +1292,7 @@ function finishDay() {
   const p = D().people[me]; if (!p.lastDate || p.lastDate < d) put([S.code, 'people', me], { lastDate: d });
   if (N && d === today()) try { N.markFilled(d); } catch { }
   render();
+  if (d === today()) setTimeout(msNudge, 3400);
   if (!missed.length && hs.length) { celebratePerfect(d, true); return; }
   const lost = all.filter(h => { if (isDone(h, d)) return false; const w = periodEval(h, periodStart(h, d)); return !w.partial && (w.status === 'impossible' || w.status === 'fail'); });
   if (lost.length) {

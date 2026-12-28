@@ -68,7 +68,7 @@ h1,h2,h3{margin:0;line-height:1.1;font-weight:900}
 
 /* nav */
 nav{position:fixed;left:0;right:0;bottom:0;z-index:20;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:6px 8px calc(6px + var(--safe-b))}
-nav .in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr)}
+nav .in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr)}
 nav button{display:grid;justify-items:center;gap:2px;padding:6px 0;font-size:12px;font-weight:800;color:var(--muted);border-radius:14px;min-height:52px}
 nav button svg{width:24px;height:24px}
 nav button[aria-current=page]{color:var(--ink)}
@@ -159,6 +159,33 @@ nav button[aria-current=page] svg{color:var(--me)}
 @keyframes t-puff{0%,100%{opacity:.95;transform:translateY(0)}50%{opacity:.5;transform:translateY(-3px)}}
 @keyframes t-glow{0%{filter:brightness(1.35) drop-shadow(0 0 6px #F5C243)}100%{filter:none}}
 @media (prefers-reduced-motion:reduce){.turtle *{animation:none!important}}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+.seg{display:flex;width:100%;gap:6px;background:var(--sunk);border-radius:14px;padding:4px;margin-bottom:12px}
+.seg button{flex:1;min-height:40px;white-space:nowrap;border-radius:11px;font-weight:900;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(16,32,46,.12),inset 0 -3px 0 var(--pc)}
+.shelf{margin-top:6px}
+.srow{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;padding:0 12px 12px;position:relative;margin-bottom:22px;align-items:end}
+.srow:after{content:'';position:absolute;left:0;right:0;bottom:0;height:12px;border-radius:4px;background:linear-gradient(#E2C49A,#C99F6B);box-shadow:0 7px 12px rgba(16,32,46,.14)}
+:root[data-theme=dark] .srow:after{background:linear-gradient(#7A6048,#5B4532);box-shadow:0 7px 12px rgba(0,0,0,.4)}
+.book{display:block;width:100%;aspect-ratio:2/3;border-radius:3px 8px 8px 3px;overflow:hidden;position:relative;z-index:1;background:var(--sunk);box-shadow:0 1px 0 rgba(0,0,0,.05),0 8px 14px rgba(16,32,46,.2);transition:transform .15s;padding:0}
+.book:active{transform:translateY(-5px)}
+.book:before{content:'';position:absolute;left:0;top:0;bottom:0;width:7px;background:linear-gradient(90deg,rgba(0,0,0,.22),rgba(255,255,255,.14) 60%,transparent);z-index:2;pointer-events:none}
+.book img{width:100%;height:100%;object-fit:cover;display:block}
+.book .ph{display:flex;flex-direction:column;justify-content:center;gap:6px;width:100%;height:100%;padding:10px 8px 10px 13px;color:#fff;text-align:left}
+.book .ph b{font-size:14px;line-height:1.15;font-weight:900;overflow:hidden;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;text-shadow:0 1px 2px rgba(0,0,0,.2)}
+.book .ph small{font-size:11px;font-weight:800;opacity:.9}
+.book.big{width:170px;margin:4px auto 0;box-shadow:0 2px 0 rgba(0,0,0,.05),0 14px 28px rgba(16,32,46,.25)}
+.book.big .ph b{font-size:18px}
+.book.pick{width:112px;margin:0;cursor:pointer}
+.book .ph.empty{background:var(--sunk);color:var(--muted);align-items:center;text-align:center;border:2px dashed var(--line);border-radius:inherit;padding:8px}
+.book .ph.empty b{font-size:12px;text-shadow:none}
+.bkform{display:flex;gap:14px;align-items:flex-start;margin-top:12px}
+.bkpick{flex:none;display:block}
+.bkfields{flex:1;min-width:0}
+.bnote{margin-top:14px;padding:14px 16px;background:var(--sunk);border-radius:16px;font-weight:700;line-height:1.5}
+.bnote p{margin:0 0 10px}.bnote p:last-child{margin:0}
+textarea.inp{min-height:150px;resize:vertical;line-height:1.45;font-family:inherit}
+.btn.danger{color:var(--bad)}
 .habit.ro{cursor:default}
 .habit.ro:active{transform:none}
 .week{display:flex;gap:3px;margin-left:auto;flex:none}
@@ -306,13 +333,14 @@ canvas.fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-
   <button data-go="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg><span data-t="today">Vandaag</span></button>
   <button data-go="month"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span data-t="month">Maand</span></button>
   <button data-go="progress"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span data-t="progress">Voortgang</span></button>
+  <button data-go="library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5 2.5 2.5 0 0 0 6.5 23H20"/><path d="M9 7h7"/></svg><span data-t="library">Boeken</span></button>
   <button data-go="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span data-t="settings">Instellingen</span></button>
 </div></nav>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="modal" class="hidden" role="dialog" aria-modal="true"><div class="box" id="modalBox"></div></div>
-<script src="config.js?v=11"></script>
+<script src="config.js?v=12"></script>
 <script src="vendor/firebase.js"></script>
-<script src="turtle.js?v=11"></script>
-<script src="app.js?v=11"></script>
+<script src="turtle.js?v=12"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

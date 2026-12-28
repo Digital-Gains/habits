@@ -329,12 +329,12 @@ function firestoreStore() {
   return {
     kind: 'firebase',
     watch(code, cb, onErr) {
-      const st = { couple: null, people: {}, habits: {}, days: {}, cheers: [] };
-      const ready = { couple: false, people: false, habits: false, days: false };
+      const st = { couple: null, people: {}, habits: {}, days: {}, cheers: [], books: {} };
+      const ready = { couple: false, people: false, habits: false, days: false, books: false };
       const emit = () => { if (Object.values(ready).every(Boolean)) cb(st); };
       const subs = [];
       subs.push(F.onSnapshot(F.doc(db, 'couples', code), s => { st.couple = s.exists() ? s.data() : null; ready.couple = true; emit(); }, onErr));
-      for (const name of ['people', 'habits', 'days']) {
+      for (const name of ['people', 'habits', 'days', 'books']) {
         subs.push(F.onSnapshot(F.collection(db, 'couples', code, name), qs => {
           const o = {}; qs.forEach(d => { o[d.id] = { id: d.id, ...d.data() }; }); st[name] = o; ready[name] = true; emit();
         }, onErr));
@@ -355,7 +355,8 @@ function memoryStore() {
     watch(code, cb) { wcode = code; watcher = cb; setTimeout(emit, 30); return () => { watcher = null; }; },
     async set(path, data) {
       const [code, col, id] = path;
-      const st = db[code] || (db[code] = { couple: null, people: {}, habits: {}, days: {}, cheers: [] });
+      const st = db[code] || (db[code] = { couple: null, people: {}, habits: {}, days: {}, cheers: [], books: {} });
+      st.books = st.books || {};
       if (!col) st.couple = deepMerge(st.couple || {}, data);
       else if (col === 'cheers') st.cheers.unshift({ id, ...data });
       else st[col][id] = deepMerge(st[col][id] || { id }, data);
@@ -369,7 +370,7 @@ function put(path, data) {
   if (S.data) {
     if (!col) S.data.couple = deepMerge(S.data.couple || {}, data);
     else if (col === 'cheers') S.data.cheers.unshift({ id, ...data });
-    else S.data[col][id] = deepMerge(S.data[col][id] || { id }, data);
+    else { S.data[col] = S.data[col] || {}; S.data[col][id] = deepMerge(S.data[col][id] || { id }, data); }
   }
   if (S.screen === 'main') scheduleRender();
   return Promise.resolve(S.store.set(path, data)).catch(e => toast(L('Opslaan mislukt: ', 'Could not save: ') + (e.code || e.message)));
@@ -752,6 +753,83 @@ function msNudge() {
   else if (perfect(S.me, today()) && np && np - c.perf === 1) toastQ(L(`⭐ Morgen weer alles? Dan heb je ${np} perfecte dagen op rij.`, `⭐ Everything again tomorrow? That makes ${np} perfect days in a row.`));
 }
 
+/* ---------- library: the books you read, as covers on a shelf, each with a note ---------- */
+const NOTE_MAX = 1500;
+const isBookHabit = h => !isSteps(h) && !isAmount(h) && /boek|book/i.test(h.title || '');
+const coverOk = c => typeof c === 'string' && c.length < 400000 && /^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(c);
+const booksOf = pid => Object.values(D().books || {}).filter(b => b.pid === pid && !b.deleted && b.title)
+  .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created || 0) - (a.created || 0));
+const hashOf = s => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+function coverArt(b) {
+  if (coverOk(b.cover)) return `<img src="${b.cover}" alt="" loading="lazy" decoding="async">`;
+  const pal = Turtle.palette(color(b.pid)), k = hashOf(b.id || b.title);
+  const c1 = [pal[1], pal[3], '#16A766', '#F08C00', '#10202E'][k % 5], c2 = k % 2 ? pal[0] : pal[3];
+  return `<span class="ph" style="background:linear-gradient(160deg,${c1},${c2})"><b>${esc(b.title)}</b>${b.author ? `<small>${esc(b.author)}</small>` : ''}</span>`;
+}
+const notePars = t => String(t || '').trim().split(/\n\s*\n/).map(p => `<p>${esc(p.trim()).replace(/\n/g, '<br>')}</p>`).join('');
+function viewLibrary() {
+  const ppl = people(); if (!S.libP || !D().people[S.libP]) S.libP = S.me;
+  const pid = S.libP, mine = pid === S.me, books = booksOf(pid);
+  const seg = ppl.length > 1 ? `<div class="seg" role="group">${ppl.map(x => `<button data-act="libP" data-p="${x.id}" aria-pressed="${x.id === pid}" style="--pc:${x.color}">${esc(x.id === S.me ? L('Mijn boeken', 'My books') : x.name)}</button>`).join('')}</div>` : '';
+  const years = {}; books.forEach(b => (years[(b.date || '').slice(0, 4) || '–'] = years[(b.date || '').slice(0, 4) || '–'] || []).push(b));
+  const rows = list => { const out = []; for (let i = 0; i < list.length; i += 3) out.push(list.slice(i, i + 3)); return out; };
+  const shelves = Object.keys(years).sort().reverse().map(y => `<h2 class="sec">${esc(y)} · ${plural(years[y].length, 'boek', 'boeken', 'book', 'books')}</h2>
+    <div class="shelf">${rows(years[y]).map(r => `<div class="srow">${r.map(b => `<button class="book" data-act="bookOpen" data-b="${esc(b.id)}" aria-label="${esc(b.title)}">${coverArt(b)}</button>`).join('')}</div>`).join('')}</div>`).join('');
+  const who = D().people[pid];
+  const empty = `<section class="card" style="--pc:${who.color}"><div class="tstrip">${Turtle.svg({ mood: 'read', ...shellArgs(pid), size: 96 })}<div class="bubble"><p>${mine ? L('Nog geen boeken op je plank. Heb je een boek uitgelezen? Zet het hier neer, met een foto van de voorkant en wat je ervan vond.', "No books on your shelf yet. Finished one? Put it here, with a photo of the cover and what you thought of it.") : L(`${who.name} heeft nog geen boeken op de plank.`, `${who.name} has no books on the shelf yet.`)}</p></div></div></section>`;
+  return `<div class="top"><div class="grow"><h1>${L('Bibliotheek', 'Library')}</h1><div class="muted small">${books.length ? plural(books.length, 'boek gelezen', 'boeken gelezen', 'book read', 'books read') : L('Je gelezen boeken, met je notities', 'The books you read, with your notes')}</div></div></div>${demoBanner()}
+    ${seg}${mine ? `<button class="btn good" data-act="bookNew" style="margin:0 0 6px">${I.plus} ${L('Boek toevoegen', 'Add a book')}</button>` : ''}
+    ${books.length ? shelves : empty}`;
+}
+function openBook(id) {
+  const b = D().books?.[id]; if (!b || b.deleted) return;
+  const mine = b.pid === S.me, dn = b.date ? dayName(b.date, { day: 'numeric', month: 'long', year: 'numeric' }) : '', when = L(dn.toLowerCase(), dn);
+  modal(`<div class="bdetail"><div class="book big" style="--pc:${color(b.pid)}">${coverArt(b)}</div>
+    <h3 style="text-align:center;margin-top:16px">${esc(b.title)}</h3>${b.author ? `<p class="muted" style="text-align:center;margin:2px 0 0;font-weight:800">${esc(b.author)}</p>` : ''}
+    ${when ? `<p class="small muted" style="text-align:center;margin-top:6px">${L('Uitgelezen op', 'Finished on')} ${esc(when)}</p>` : ''}
+    ${b.note ? `<div class="bnote">${notePars(b.note)}</div>` : mine ? `<p class="small muted" style="text-align:center">${L('Nog geen notitie. Tik op Bewerken om er een te schrijven.', 'No note yet. Tap Edit to write one.')}</p>` : ''}
+    ${mine ? `<button class="btn" data-act="bookEdit" data-b="${esc(b.id)}">${L('Bewerken', 'Edit')}</button>` : ''}<button class="btn ghost" data-act="close">${L('Sluiten', 'Close')}</button></div>`);
+}
+const bkPreview = () => `<span class="book big pick" id="bk-prev">${S.bk.cover ? `<img src="${S.bk.cover}" alt="">` : `<span class="ph empty"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><b>${L('Foto van de voorkant', 'Photo of the cover')}</b></span>`}</span>`;
+function openBookModal(b, extra = {}) {
+  S.bk = { id: b?.id || rid(12), cover: coverOk(b?.cover) ? b.cover : '', hid: b?.hid || extra.hid || null, isNew: !b, sure: false };
+  modal(`<h3>${b ? L('Boek bewerken', 'Edit book') : L('Boek toevoegen', 'Add a book')}</h3>
+    <div class="bkform"><label class="bkpick">${bkPreview()}<input type="file" id="bk-file" accept="image/*" data-chg="bkFile" class="vh"></label>
+      <div class="bkfields">
+        <label class="field" style="margin-top:0"><span>${L('Titel', 'Title')}</span><input class="inp" id="bk-title" maxlength="120" value="${esc(b?.title || '')}" placeholder="${L('Titel van het boek', 'Book title')}" autocomplete="off"></label>
+        <label class="field"><span>${L('Schrijver', 'Author')}</span><input class="inp" id="bk-author" maxlength="80" value="${esc(b?.author || '')}" autocomplete="off"></label>
+        <label class="field"><span>${L('Uitgelezen op', 'Finished on')}</span><input class="inp" type="date" id="bk-date" max="${today()}" value="${esc(b?.date || extra.date || today())}"></label>
+      </div></div>
+    ${S.bk.cover ? `<button class="linkbtn small" data-act="bkNoCover" style="margin-top:6px">${L('Foto weghalen', 'Remove photo')}</button>` : ''}
+    <label class="field"><span>${L('Notitie', 'Note')} <small class="muted" id="bk-count"></small></span><textarea class="inp" id="bk-note" rows="8" maxlength="${NOTE_MAX}" placeholder="${L('Wat bleef je bij? Wat vond je ervan? Twee, drie alinea’s is genoeg.', 'What stayed with you? What did you think? Two or three paragraphs is plenty.')}">${esc(b?.note || '')}</textarea></label>
+    <button class="btn good" data-act="bookSave">${L('Opslaan', 'Save')}</button>
+    ${b ? `<button class="btn ghost danger" data-act="bookDel">${L('Verwijderen', 'Delete')}</button>` : ''}
+    <button class="btn ghost" data-act="close">${L('Annuleren', 'Cancel')}</button>`);
+  bkCount();
+}
+function bkCount() { const t = $('#bk-note'), c = $('#bk-count'); if (t && c) c.textContent = `${t.value.length}/${NOTE_MAX}`; }
+// A photo straight from the camera is megabytes; the cover is made small (about 400×600) so it fits in the database.
+async function shrinkImage(file) {
+  const bmp = await createImageBitmap(file);
+  let sw = bmp.width, sh = bmp.height, sx = 0, sy = 0; const r = sw / sh;
+  if (r > 0.8) { const nw = sh * 0.8; sx = (sw - nw) / 2; sw = nw; } else if (r < 0.55) { const nh = sw / 0.55; sy = (sh - nh) / 2; sh = nh; }
+  const k = Math.min(1, 400 / sw, 600 / sh), w = Math.max(1, Math.round(sw * k)), h = Math.max(1, Math.round(sh * k));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(bmp, sx, sy, sw, sh, 0, 0, w, h); bmp.close?.();
+  let q = 0.8, url = c.toDataURL('image/jpeg', q);
+  while (url.length > 170000 && q > 0.45) { q -= 0.1; url = c.toDataURL('image/jpeg', q); }
+  return url;
+}
+function promptBook(h, d) {
+  if (h.pid !== S.me || !isDone(h, d)) return;
+  const from = periodStart(h, d), to = periodEnd(h, from);
+  if (booksOf(S.me).some(b => b.date >= from && b.date <= to)) return;
+  modal(`<div class="tbig">${Turtle.svg({ mood: 'read', ...shellArgs(S.me), size: 140 })}</div>
+    <h3 style="text-align:center;margin-top:4px">${L('Uitgelezen! 📚', 'Finished! 📚')}</h3>
+    <p style="text-align:center">${L('Zet het boek op je plank, met een foto van de voorkant en wat je ervan vond.', 'Put the book on your shelf, with a photo of the cover and what you thought of it.')}</p>
+    <button class="btn good" data-act="bookFromHabit" data-h="${esc(h.id)}" data-d="${esc(d)}">${L('Boek toevoegen', 'Add the book')}</button><button class="btn ghost" data-act="close">${L('Later', 'Later')}</button>`, true);
+}
+
 /* ---------- views ---------- */
 function render() {
   S.pending = false;
@@ -765,11 +843,11 @@ function render() {
   else if (scr === 'pick') html = viewPick();
   else if (scr === 'invite') html = viewInvite();
   else if (scr === 'install') html = viewInstall();
-  else html = ({ today: viewToday, month: viewMonth, progress: viewProgress, settings: viewSettings }[S.view] || viewToday)();
+  else html = ({ today: viewToday, month: viewMonth, progress: viewProgress, library: viewLibrary, settings: viewSettings }[S.view] || viewToday)();
   app.innerHTML = html;
   const main = scr === 'main';
   $('#nav').classList.toggle('hidden', !main);
-  const labels = { today: L('Vandaag', 'Today'), month: L('Maand', 'Month'), progress: L('Voortgang', 'Progress'), settings: L('Instellingen', 'Settings') };
+  const labels = { today: L('Vandaag', 'Today'), month: L('Maand', 'Month'), progress: L('Voortgang', 'Progress'), library: L('Boeken', 'Books'), settings: L('Instellingen', 'Settings') };
   document.querySelectorAll('#nav [data-t]').forEach(sp => { sp.textContent = labels[sp.dataset.t]; });
   document.querySelectorAll('#nav [data-go]').forEach(b => { if (b.dataset.go === S.view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   if (main && D().people[S.me]) document.documentElement.style.setProperty('--me', color(S.me));
@@ -1038,7 +1116,7 @@ function viewProgress() {
     <p class="muted small" style="margin:4px 0 12px">${L(`${euro(rules().potMiss)} per gemiste habit-dag, ${euro(rules().potUnfilled)} per dag niet ingevuld. Wie aan het eind van de maand het meest in de pot heeft, trakteert.`, `${euro(rules().potMiss)} per missed habit day, ${euro(rules().potUnfilled)} per day not filled in. Whoever has the most in the pot at the end of the month treats the other.`)}</p>
     <div class="pot">${pots.map(x => `<div class="potrow"><span>${esc(x.p.name)}</span><div class="bar"><i style="width:${Math.round(x.amt / maxPot * 100)}%"></i></div><span class="amt">${euro(x.amt)}</span></div>`).join('')}</div>
     ${leader ? `<p style="font-weight:800;margin:12px 0 0">${esc(leader.p.name)} ${L('trakteert als het zo blijft.', 'is buying if it stays like this.')}</p>` : ''}</section>`;
-  return `<div class="top"><div class="grow"><h1>${L('Voortgang', 'Progress')}</h1><div class="muted small">${L('Punten, reeksen en de strafpot', 'Points, streaks and the penalty pot')}</div></div></div>
+  return `<div class="top"><div class="grow"><h1>${L('Voortgang', 'Progress')}</h1><div class="muted small">${L('Schilden, reeksen en de strafpot', 'Shells, streaks and the penalty pot')}</div></div></div>
     ${demoBanner()}<div class="grid2">${cards}</div>
     <h2 class="sec" id="ms">${L('Mijlpalen', 'Milestones')}</h2><div class="grid2">${ppl.map(p => msCard(p, msScan(p.id))).join('')}${msTogetherCard()}</div>
     <h2 class="sec">${L('Samen', 'Together')}</h2><div class="grid2">${potCard}${chartCard('weight')}${chartCard('steps')}</div>`;
@@ -1212,6 +1290,26 @@ const ACT = {
   day: el => { const n = +el.dataset.n; const d = addDays(S.date, n); if (d > today()) return; S.date = d; S.followToday = d === today(); requestSteps(d); render(); },
   goto: el => { S.date = el.dataset.d; S.followToday = false; S.view = 'today'; requestSteps(S.date); render(); },
   toggle: el => toggleHabit(el.dataset.h),
+  libP: el => { S.libP = el.dataset.p; render(); },
+  bookNew: () => openBookModal(null),
+  bookOpen: el => openBook(el.dataset.b),
+  bookEdit: el => openBookModal(D().books?.[el.dataset.b]),
+  bookFromHabit: el => openBookModal(null, { hid: el.dataset.h, date: el.dataset.d }),
+  bkNoCover: el => { S.bk.cover = ''; $('#bk-prev').outerHTML = bkPreview(); el.remove(); },
+  bookSave: () => {
+    const title = $('#bk-title').value.trim().slice(0, 120);
+    if (!title) { toast(L('Vul de titel in', 'Enter the title')); $('#bk-title').focus(); return; }
+    const dv = $('#bk-date').value, date = /^\d{4}-\d{2}-\d{2}$/.test(dv) && dv <= today() ? dv : today();
+    const isNew = S.bk.isNew, data = { pid: S.me, title, author: $('#bk-author').value.trim().slice(0, 80), date, note: $('#bk-note').value.slice(0, NOTE_MAX), cover: S.bk.cover || '', hid: S.bk.hid || null, updated: Date.now() };
+    if (isNew) data.created = Date.now();
+    put([S.code, 'books', S.bk.id], data); closeModal();
+    if (isNew) { Sound.play('unlock'); buzz(40); confetti([color(S.me), '#F5C243', '#16A766'], 90); toast(L(`📚 “${title}” staat op je plank`, `📚 “${title}” is on your shelf`)); S.libP = S.me; if (S.view !== 'library') go('library'); }
+    else toast(L('Opgeslagen', 'Saved'));
+  },
+  bookDel: el => {
+    if (!S.bk.sure) { S.bk.sure = true; el.textContent = L('Zeker weten? Tik nog een keer', 'Sure? Tap again'); return; }
+    put([S.code, 'books', S.bk.id], { deleted: true, title: '', author: '', note: '', cover: '', updated: Date.now() }); closeModal(); toast(L('Boek verwijderd', 'Book deleted'));
+  },
   msAll: el => { S.msAll = S.msAll || {}; S.msAll[el.dataset.p] = !S.msAll[el.dataset.p]; render(); },
   msGo: () => { closeModal(); go('progress'); setTimeout(() => $('#ms')?.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth' }), 120); },
   msCheer: () => { closeModal(); ACT.cheer(); },
@@ -1278,6 +1376,12 @@ const ACT = {
 };
 const CHG = {
   weight: el => { const v = el.value.trim().replace(',', '.'); const n = v === '' ? null : Math.round(parseFloat(v) * 10) / 10; if (v !== '' && (isNaN(n) || n < 20 || n > 400)) { toast(L('Vul je gewicht in kilo in, bijvoorbeeld 72,5', 'Enter your weight in kilos, for example 72.5')); return; } setDay(S.me, S.date, { weight: n }); },
+  bkFile: async el => {
+    const f = el.files?.[0]; if (!f) return;
+    try { S.bk.cover = await shrinkImage(f); } catch { toast(L('Deze foto kon ik niet openen', 'Could not open this photo')); return; }
+    const p = $('#bk-prev'); if (p) p.outerHTML = bkPreview();
+    el.value = '';
+  },
   amount: el => {
     const h = D().habits[el.dataset.h]; if (!h) return;
     const raw = el.value.trim(), v = raw === '' ? null : parseAmt(raw);
@@ -1348,6 +1452,7 @@ function toggleHabit(hid) {
   if (btn) btn.classList.add('pop');
   if (was) { Sound.play('uncheck'); return; }
   celebrateCheck(h, d);
+  if (isBookHabit(h)) setTimeout(() => promptBook(h, d), 1500);
 }
 function celebrateCheck(h, d) {
   Sound.play('check'); buzz(12);
@@ -1429,6 +1534,7 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
   const fn = ACT[el.dataset.act]; if (fn) { e.preventDefault(); fn(el, e); }
 });
+document.addEventListener('input', e => { if (e.target.id === 'bk-note') bkCount(); });
 document.addEventListener('change', e => { const el = e.target.closest('[data-chg]'); if (el && CHG[el.dataset.chg]) CHG[el.dataset.chg](el); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && modalOpen()) closeModal();
@@ -1471,6 +1577,13 @@ function seedDemo() {
       st[code].days[dayKey(d, pid)] = doc;
     }
   }
+  // A few books on the shelves (made-up titles; covers drawn by the app)
+  const bk = (id, pid, title, author, date, note) => { st[code].books[id] = { id, pid, title, author, date, note, cover: '', created: parse(date).getTime() }; };
+  st[code].books = {};
+  bk('bk1', a, L('De stille haven', 'The Quiet Harbour'), 'M. de Vries', addDays(t, -40), L('Rustig begin, maar halverwege kon ik hem niet meer wegleggen. Het idee dat je een plek pas echt kent als je er een winter hebt doorgebracht, blijft hangen.\n\nHet einde vond ik te snel. Toch een aanrader voor de vakantie.', "A slow start, but halfway through I couldn't put it down. The idea that you only really know a place after spending a winter there stuck with me.\n\nThe ending felt rushed. Still a good holiday read."));
+  bk('bk2', a, L('Het jaar van de vos', 'The Year of the Fox'), 'J. Bakker', addDays(t, -10), L('Mooi geschreven over een jaar lang elke ochtend dezelfde wandeling maken. Past goed bij deze app eigenlijk: kleine dingen, elke dag.\n\nMeest onthouden: je merkt verandering pas als je terugkijkt.', 'Beautifully written about taking the same walk every morning for a year. Fits this app, really: small things, every day.\n\nWhat I remember most: you only notice change when you look back.'));
+  bk('bk3', a, L('Zout en zon', 'Salt and Sun'), 'L. Jansen', addDays(t, -400), '');
+  bk('bk4', b, L('Wat de rivier wist', 'What the River Knew'), 'S. Peeters', addDays(t, -20), L('Een familiegeschiedenis langs een rivier, verteld door drie generaties. Ik moest af en toe terugbladeren wie wie was, maar dat was het waard.', 'A family history along a river, told by three generations. I sometimes had to flip back to see who was who, but it was worth it.'));
   st[code].days[dayKey(t, a)] = { date: t, pid: a, done: { h2: true }, vals: { h10: 10 }, steps: 6120, weight: Math.round(wa * 10) / 10 };
   for (const h of Object.values(H)) delete h._p;
   st[code].cheers.push({ id: 'c1', from: b, to: a, date: addDays(t, -1), ts: Date.now() - 20 * 3600e3 });

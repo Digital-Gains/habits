@@ -9,7 +9,7 @@
   const heart = (x, y, s, c) => `<path transform="translate(${x} ${y}) scale(${s})" d="M0,3C0,-1 5,-1 5,2.5C5,-1 10,-1 10,3C10,7 5,9.5 5,11C5,9.5 0,7 0,3Z" fill="${c}"/>`;
   const star = (x, y, r, c) => { let d = ''; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .45 : r; d += (i ? 'L' : 'M') + (x + rr * Math.cos(a)).toFixed(1) + ',' + (y + rr * Math.sin(a)).toFixed(1); } return `<path d="${d}Z" fill="${c}"/>`; };
   const hexagon = (x, y, r, fill, extra = '') => { let d = ''; for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; d += (i ? 'L' : 'M') + (x + r * Math.cos(a)).toFixed(1) + ',' + (y + r * Math.sin(a)).toFixed(1); } return `<path d="${d}Z" fill="${fill}" ${extra}/>`; };
-  const eye = (x, y) => `<g class="t-eye"><ellipse cx="${x}" cy="${y}" rx="10" ry="12" fill="#fff"/><ellipse cx="${x + 1.5}" cy="${y + 1}" rx="7.5" ry="9.5" fill="${INK}"/><circle cx="${x + 4}" cy="${y - 3}" r="2.9" fill="#fff"/><circle cx="${x - 1.2}" cy="${y + 4.5}" r="1.3" fill="#fff"/></g>`;
+  const eye = (x, y, dy = 0) => `<g class="t-eye"><ellipse cx="${x}" cy="${y}" rx="10" ry="12" fill="#fff"/><ellipse cx="${x + 1.5}" cy="${y + 1 + dy}" rx="7.5" ry="9.5" fill="${INK}"/><circle cx="${x + 4}" cy="${y - 3 + dy}" r="2.9" fill="#fff"/><circle cx="${x - 1.2}" cy="${y + 4.5 + dy}" r="1.3" fill="#fff"/></g>`;
   const closedEye = (x, y) => `<path d="M${x - 8},${y + 2}Q${x},${y - 7} ${x + 8},${y + 2}" fill="none" stroke="${INK}" stroke-width="3.6" stroke-linecap="round"/>`;
   const sleepyEye = (x, y) => `<path d="M${x - 8},${y + 1}Q${x},${y + 6} ${x + 8},${y + 1}" fill="none" stroke="${INK}" stroke-width="3.4" stroke-linecap="round"/>`;
   const arm = d => `<path d="${d}" fill="none" stroke="${G}" stroke-width="13" stroke-linecap="round"/>`;
@@ -20,7 +20,8 @@
     cross: ['M104,121Q122,136 151,127', 'M156,121Q139,139 109,130'],
     mouth: ['M100,118Q90,134 95,150', 'M155,118Q163,103 147,92'],
     hold: ['M100,118Q90,134 95,150', 'M155,116Q170,104 172,92'],
-    limp: ['M102,121Q96,139 100,155', 'M152,121Q160,139 156,155']
+    limp: ['M102,121Q96,139 100,155', 'M152,121Q160,139 156,155'],
+    book: ['M100,120Q101,138 112,141', 'M155,120Q157,138 148,142']
   };
   const MOOD = {
     happy: { arms: 'wave', eyes: 'open', mouth: 'open' },
@@ -30,7 +31,8 @@
     sad: { arms: 'limp', eyes: 'open', mouth: 'frown', brows: 'sad' },
     love: { arms: 'down', eyes: 'closed', mouth: 'smile' },
     proud: { arms: 'hold', eyes: 'open', mouth: 'smile' },
-    idle: { arms: 'down', eyes: 'open', mouth: 'smile' }
+    idle: { arms: 'down', eyes: 'open', mouth: 'smile' },
+    read: { arms: 'book', eyes: 'down', mouth: 'smile' }
   };
   const MOUTHS = {
     open: `<path d="M120,83Q132,99 145,83Z" fill="${MOUTH}"/><ellipse cx="133" cy="91" rx="5" ry="2.8" fill="#F27F8C"/>`,
@@ -61,7 +63,7 @@
         if (i === first && repair >= 2) over += plaster(p.c, 32);
       }
     });
-    const eyes = m.eyes === 'closed' ? closedEye(114, 66) + closedEye(148, 64) : m.eyes === 'sleepy' ? sleepyEye(114, 67) + sleepyEye(148, 65) : eye(114, 66) + eye(148, 64);
+    const eyes = m.eyes === 'down' ? eye(114, 66, 2.5) + eye(148, 64, 2.5) : m.eyes === 'closed' ? closedEye(114, 66) + closedEye(148, 64) : m.eyes === 'sleepy' ? sleepyEye(114, 67) + sleepyEye(148, 65) : eye(114, 66) + eye(148, 64);
     const brows = m.brows === 'angry' ? `<path d="M103,49L123,56M157,50L138,56" stroke="#3F6E26" stroke-width="4.5" stroke-linecap="round"/>` : m.brows === 'sad' ? `<path d="M104,55L122,48M156,53L139,47" stroke="#3F6E26" stroke-width="4" stroke-linecap="round"/>` : '';
     const blush = `<ellipse cx="101" cy="83" rx="7.5" ry="4.5" fill="#FF8F9C" opacity="${mood === 'love' ? .8 : .45}"/><ellipse cx="161" cy="81" rx="7.5" ry="4.5" fill="#FF8F9C" opacity="${mood === 'love' ? .8 : .45}"/>`;
     let fx = '';
@@ -85,11 +87,11 @@
 <ellipse cx="126" cy="142" rx="36" ry="46" fill="${G}"/>
 <ellipse cx="131" cy="146" rx="25" ry="35" fill="#F6E7B4"/>
 <path d="M110.5,126Q131,131 151.5,126M106.5,140Q131,145 155.5,140M106.7,154Q131,159 155.3,154M111.6,168Q131,172 150.4,168M131,112L131,180" fill="none" stroke="#E3CE8E" stroke-width="2" stroke-linecap="round"/>
-${crossed ? '' : arm(a1)}${crossed ? arm(a1) + arm(a2) : ''}
+${mood === 'read' ? `<g transform="translate(130 138) rotate(-5)"><rect x="-24" y="-17" width="48" height="33" rx="3.5" fill="${pal[3]}"/><rect x="-22" y="-15" width="44" height="29" rx="2.5" fill="${pal[1]}"/><path d="M0,-15V14" stroke="${pal[3]}" stroke-width="2"/><path d="M6,-7H16M6,-2H14" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".8"/></g>` : ''}${crossed || mood === 'read' ? '' : arm(a1)}${crossed || mood === 'read' ? arm(a1) + arm(a2) : ''}
 </g>
 <g class="t-head"><ellipse cx="130" cy="66" rx="46" ry="41" fill="${GH}"/><ellipse cx="108" cy="41" rx="15" ry="8" fill="#A9DE7F" opacity=".8" transform="rotate(-22 108 41)"/>
 ${blush}${eyes}${brows}${MOUTHS[m.mouth]}</g>
-${crossed ? '' : arm(a2)}${hold}
+${crossed || mood === 'read' ? '' : arm(a2)}${hold}
 </g>${fx}</svg>`;
   }
   window.Turtle = { svg, palette };

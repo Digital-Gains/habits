@@ -104,6 +104,18 @@ nav button[aria-current=page] svg{color:var(--me)}
 .habit .s b{color:var(--ink)}
 .habit .s .bad{color:var(--bad)}
 .habit .s .good{color:var(--good)}
+.habit.amt{flex-wrap:wrap;row-gap:8px;cursor:text}
+.habit.amt:active{transform:none}
+.amtline{flex-basis:100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-left:46px}
+.amtin{width:6.5ch;font:inherit;font-size:20px;font-weight:900;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:12px;padding:5px 9px;outline:none}
+.amtin:focus{border-color:var(--pc)}
+.amtline .unit{font-size:14px;color:var(--muted);font-weight:800;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.amtplus{flex:none;font-weight:900;font-size:16px;color:#fff;background:var(--pc);border-radius:999px;padding:8px 14px;min-width:56px}
+.amtplus.pop{animation:pop .3s}
+.amtline .bar{flex-basis:100%;margin-top:0}
+.sheet .cv{display:inline-block;min-width:22px;height:22px;line-height:22px;padding:0 5px;border-radius:7px;font-weight:900;font-size:12px}
+.sheet .cv.d{background:var(--good);color:#fff}
+.sheet .cv.m{background:var(--badbg);color:var(--bad)}
 .habit.ro{cursor:default}
 .habit.ro:active{transform:none}
 .week{display:flex;gap:3px;margin-left:auto;flex:none}
@@ -255,8 +267,8 @@ canvas.fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-
 </div></nav>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="modal" class="hidden" role="dialog" aria-modal="true"><div class="box" id="modalBox"></div></div>
-<script src="config.js?v=8"></script>
+<script src="config.js?v=9"></script>
 <script src="vendor/firebase.js"></script>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

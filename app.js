@@ -40,6 +40,8 @@ const clock = ms => new Date(ms).toLocaleTimeString(LOC(), { hour: '2-digit', mi
 const num = (v, dec = 0) => (v == null || v === '' || isNaN(v)) ? '–' : Number(v).toLocaleString(LOC(), { minimumFractionDigits: dec, maximumFractionDigits: dec });
 const euro = v => new Intl.NumberFormat(LOC(), { style: 'currency', currency: 'EUR' }).format(Number(v || 0));
 const decIn = v => v == null ? '' : lang === 'en' ? String(v) : String(v).replace('.', ',');
+const fmtAmt = v => Number(v || 0).toLocaleString(LOC(), { maximumFractionDigits: 2 });
+const parseAmt = v => { const x = parseFloat(String(v).trim().replace(',', '.')); return isNaN(x) ? null : Math.round(x * 100) / 100; };
 const rid = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); const al = 'abcdefghijkmnpqrstuvwxyz23456789'; return Array.from(a, b => al[b % 32]).join(''); };
 const initial = s => (String(s || '?').trim()[0] || '?').toUpperCase();
 const deepMerge = (t, s) => { for (const [k, v] of Object.entries(s)) { if (v && typeof v === 'object' && !Array.isArray(v)) { t[k] = deepMerge(t[k] && typeof t[k] === 'object' ? t[k] : {}, v); } else t[k] = v; } return t; };
@@ -50,7 +52,8 @@ const SUGGEST = [
   { nl: 'Stappendoel', en: 'Step goal', w: 7, steps: 6000 },
   { nl: 'Eén boek per maand uitlezen', en: 'Finish one book a month', w: 1, p: 'month' },
   { nl: 'Samen een date night', en: 'Date night together', w: 1, p: 'biweek' },
-  { nl: '2 liter water drinken', en: 'Drink 2 litres of water', w: 7 }, { nl: '30 minuten bewegen', en: '30 minutes of exercise', w: 5 },
+  { nl: 'Water drinken', en: 'Drink water', w: 7, amt: { min: 2, step: 0.25, nl: 'liter', en: 'litres' } },
+  { nl: 'Push-ups', en: 'Push-ups', w: 5, amt: { min: 20, step: 10, nl: 'push-ups', en: 'push-ups' } }, { nl: '30 minuten bewegen', en: '30 minutes of exercise', w: 5 },
   { nl: '10 minuten lezen', en: 'Read for 10 minutes', w: 5 }, { nl: 'Geen alcohol', en: 'No alcohol', w: 6 },
   { nl: 'Geen snoep of chips', en: 'No sweets or crisps', w: 6 }, { nl: 'Voor 23:00 naar bed', en: 'In bed by 11 pm', w: 5 },
   { nl: 'Groente bij elke maaltijd', en: 'Veggies with every meal', w: 5 }, { nl: 'Geen telefoon in bed', en: 'No phone in bed', w: 6 },
@@ -58,6 +61,9 @@ const SUGGEST = [
   { nl: 'Rekken en strekken', en: 'Stretching', w: 4 }, { nl: 'Gezond ontbijt', en: 'Healthy breakfast', w: 6 }
 ];
 const sTitle = s => s.steps ? L(`${num(s.steps)} stappen per dag`, `${num(s.steps)} steps a day`) : lang === 'en' ? s.en : s.nl;
+const sUnit = s => lang === 'en' ? s.amt.en : s.amt.nl;
+const sLabel = s => s.amt ? `${sTitle(s)} · min. ${fmtAmt(s.amt.min)} ${sUnit(s)}` : sTitle(s);
+const amtX = s => s.steps ? { kind: 'steps', targets: [{ from: today(), v: s.steps }] } : s.amt ? { kind: 'amount', unit: sUnit(s), step: s.amt.step, targets: [{ from: today(), v: s.amt.min }] } : {};
 const I = {
   left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
   right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
@@ -98,7 +104,11 @@ const currentHabits = pid => Object.values(D().habits).filter(h => h.pid === pid
 const isSteps = h => h.kind === 'steps';
 // A step goal keeps its history: raising it later doesn't change days that already passed.
 const targetOn = (h, d) => { const ts = (h.targets || []).slice().sort((a, b) => a.from < b.from ? -1 : 1); const hit = ts.filter(x => x.from <= d).pop() || ts[0]; return hit ? hit.v : 6000; };
-const isDone = (h, d) => isSteps(h) ? (dayDoc(h.pid, d)?.steps ?? 0) >= targetOn(h, d) : !!dayDoc(h.pid, d)?.done?.[h.id];
+const isAmount = h => h.kind === 'amount';
+const amtOf = (h, d) => dayDoc(h.pid, d)?.vals?.[h.id] ?? null;
+// Per tap on +: what the habit says, or a round number that fits the minimum.
+const stepOf = h => h.step || (t => t <= 3 ? 0.25 : t <= 10 ? 1 : t <= 40 ? 5 : t <= 200 ? 10 : t <= 1000 ? 50 : 100)(targetOn(h, today()));
+const isDone = (h, d) => isSteps(h) ? (dayDoc(h.pid, d)?.steps ?? 0) >= targetOn(h, d) : isAmount(h) ? (amtOf(h, d) ?? 0) >= targetOn(h, d) : !!dayDoc(h.pid, d)?.done?.[h.id];
 const htitle = h => isSteps(h) ? L(`${num(targetOn(h, today()))} stappen per dag`, `${num(targetOn(h, today()))} steps a day`) : h.title;
 const filled = (pid, d) => !!dayDoc(pid, d)?.filledAt;
 const onTime = (pid, d) => { const f = dayDoc(pid, d)?.filledAt; return !!f && f <= parse(d).getTime() + 26 * 3600e3; };
@@ -530,7 +540,7 @@ function viewPick() {
   return `<div class="welcome" style="--pc:${color(S.me)}"><h1 style="font-size:32px">${L('Kies je eerste habits', 'Choose your first habits')}</h1>
     <p>${amb ? L('Kies er zoveel als je wilt.', 'Choose as many as you like.') : L(`Begin met ${max}. Haal je een habit ${wk} weken op rij, dan mag er een nieuwe bij.`, `Start with ${max}. Keep a habit up ${wk} weeks in a row and you can add a new one.`)}</p>
     <label class="toggle"><span class="t">${L('Ambitieuze modus', 'Ambitious mode')}<small>${L('Zelf bepalen hoeveel habits je tegelijk opbouwt', 'Decide yourself how many habits you build at once')}</small></span><input type="checkbox" id="ob-amb" data-chg="obAmb" ${amb ? 'checked' : ''}></label>
-    <div class="sugg">${SUGGEST.map((s, i) => `<button data-act="obSugg" data-i="${i}" aria-pressed="${ob.sel.includes(i)}">${esc(sTitle(s))}</button>`).join('')}</div>
+    <div class="sugg">${SUGGEST.map((s, i) => `<button data-act="obSugg" data-i="${i}" aria-pressed="${ob.sel.includes(i)}">${esc(sLabel(s))}</button>`).join('')}</div>
     <label class="field"><span>${L('Of typ je eigen habit', 'Or type your own habit')}</span><input class="inp" id="ob-own" maxlength="40" placeholder="${L('Bijvoorbeeld: 20 minuten wandelen', 'For example: walk for 20 minutes')}"></label>
     <p class="small muted" style="text-align:left">${L('Gekozen', 'Chosen')}: ${ob.sel.length}${amb ? '' : '/' + max}. ${L('Hoe vaak per week verander je later in Instellingen.', 'You can set how often per week later in Settings.')}</p>
     <button class="btn pc" data-act="obPickGo">${L('Verder', 'Next')}</button></div>`;
@@ -589,6 +599,7 @@ function habitRow(h, d, editable) {
   }
   sub += h.masteredOn ? '' : ` · ${Math.min(st.withCurrent, weeksNeeded(h))}/${weeksNeeded(h)} ${inRow(h, 2)} ${L('op rij', 'in a row')}`;
   if (isSteps(h)) sub = `<b>${num(dayDoc(h.pid, d)?.steps ?? 0)}</b> / ${num(targetOn(h, d))} ${L('vandaag', 'today')} · ` + sub;
+  if (isAmount(h) && !editable) sub = `<b>${fmtAmt(amtOf(h, d))}</b> / ${fmtAmt(targetOn(h, d))} ${esc(h.unit || '')} · ` + sub;
   let side;
   if (M) {
     const left = w.end && !w.complete ? Math.round((parse(w.end) - parse(t)) / 864e5) + 1 : 0;
@@ -603,6 +614,14 @@ function habitRow(h, d, editable) {
     }).join('')}</span>`;
   }
   const inner = `<span class="chk">${I.check}</span><span style="flex:1;min-width:0"><div class="t">${esc(htitle(h))}${h.masteredOn ? mastered() : ''}</div><div class="s">${sub}</div></span>${side}`;
+  if (isAmount(h) && editable) {
+    const v = amtOf(h, d), min = targetOn(h, d), pct = Math.min(100, Math.round((v || 0) / min * 100));
+    return `<div class="habit amt${done ? ' done' : ''}" data-act="focusAmt" data-h="${h.id}">${inner}
+      <div class="amtline"><input class="amtin" id="a-${h.id}" data-chg="amount" data-h="${h.id}" inputmode="decimal" enterkeyhint="done" placeholder="0" value="${esc(decIn(v))}" autocomplete="off" aria-label="${esc(h.title)}">
+      <span class="unit">/ ${fmtAmt(min)} ${esc(h.unit || '')}</span>
+      <button class="amtplus" data-act="amtAdd" data-h="${h.id}" aria-label="${esc(`+${fmtAmt(stepOf(h))} ${h.unit || ''}`)}">+${fmtAmt(stepOf(h))}</button>
+      <div class="bar"><i style="width:${pct}%"></i></div></div></div>`;
+  }
   return editable
     ? `<button class="habit${done ? ' done' : ''}" data-act="${isSteps(h) ? 'focusSteps' : 'toggle'}" data-h="${h.id}" aria-pressed="${done}">${inner}</button>`
     : `<div class="habit ro${done ? ' done' : ''}">${inner}</div>`;
@@ -673,7 +692,8 @@ function viewMonth() {
         const appl = d >= h.created && (!h.archived || h.archived > d);
         const past = d < t || (d === t && filled(h.pid, d));
         let cell = '';
-        if (appl) { if (isDone(h, d)) { cell = '<span class="c d">✓</span>'; tot[ci].done[hi]++; } else if (past && !isLong(h)) cell = '<span class="c m">×</span>'; if ((past || isDone(h, d)) && !isLong(h)) tot[ci].poss[hi]++; }
+        const av = isAmount(h) ? amtOf(h, d) : null;
+        if (appl) { if (isDone(h, d)) { cell = av != null ? `<span class="cv d">${fmtAmt(av)}</span>` : '<span class="c d">✓</span>'; tot[ci].done[hi]++; } else if (av) cell = `<span class="cv m">${fmtAmt(av)}</span>`; else if (past && !isLong(h)) cell = '<span class="c m">×</span>'; if ((past || isDone(h, d)) && !isLong(h)) tot[ci].poss[hi]++; }
         r += `<td>${cell}</td>`;
       });
     });
@@ -779,7 +799,7 @@ const legend = ppl => `<div class="legend">${ppl.map(p => `<span style="--pc:${p
 function viewSettings() {
   const p = D().people[S.me], partner = partnerOf(S.me), r = rules();
   const hs = currentHabits(S.me);
-  const habitList = hs.map(h => `<div class="litem"><span class="t">${esc(htitle(h))}${h.masteredOn ? mastered() : ''}<div class="small muted">${h.perWeek}× ${per(h)} · ${L(`${weeksNeeded(h)} ${inRow(h, weeksNeeded(h))} voor vast`, `${weeksNeeded(h)} ${inRow(h, weeksNeeded(h))} to master`)}</div></span>
+  const habitList = hs.map(h => `<div class="litem"><span class="t">${esc(htitle(h))}${h.masteredOn ? mastered() : ''}<div class="small muted">${isAmount(h) ? `min. ${fmtAmt(targetOn(h, today()))} ${esc(h.unit || '')} · ` : ''}${h.perWeek}× ${per(h)} · ${L(`${weeksNeeded(h)} ${inRow(h, weeksNeeded(h))} voor vast`, `${weeksNeeded(h)} ${inRow(h, weeksNeeded(h))} to master`)}</div></span>
     <button class="iconbtn" data-act="editHabit" data-h="${h.id}" aria-label="${L('Bewerk', 'Edit')} ${esc(htitle(h))}">${I.edit}</button></div>`).join('');
   const used = slotsUsed(S.me);
   const amb = ambitious(S.me);
@@ -891,7 +911,7 @@ const ACT = {
   obSugg: el => { const i = +el.dataset.i, sel = S.ob.sel || (S.ob.sel = []); const k = sel.indexOf(i); if (k >= 0) sel.splice(k, 1); else if (S.ob.amb || sel.length < rules().startSlots) sel.push(i); else toast(L(`Begin met maximaal ${rules().startSlots}`, `Start with ${rules().startSlots} at most`)); render(); },
   obPickGo: async () => {
     const own = ($('#ob-own')?.value || '').trim();
-    const list = (S.ob.sel || []).map(i => ({ t: SUGGEST[i].steps ? '' : sTitle(SUGGEST[i]), w: SUGGEST[i].w, p: SUGGEST[i].p, x: SUGGEST[i].steps ? { kind: 'steps', targets: [{ from: today(), v: SUGGEST[i].steps }] } : {} }));
+    const list = (S.ob.sel || []).map(i => ({ t: SUGGEST[i].steps ? '' : sTitle(SUGGEST[i]), w: SUGGEST[i].w, p: SUGGEST[i].p, x: amtX(SUGGEST[i]) }));
     if (own && (S.ob.amb || list.length < rules().startSlots)) list.push({ t: own, w: 5 });
     if (S.ob.amb) put([S.code, 'people', S.me], { ambitious: true });
     if (!list.length) { toast(L('Kies minstens één habit', 'Choose at least one habit')); return; }
@@ -905,6 +925,8 @@ const ACT = {
   day: el => { const n = +el.dataset.n; const d = addDays(S.date, n); if (d > today()) return; S.date = d; S.followToday = d === today(); requestSteps(d); render(); },
   goto: el => { S.date = el.dataset.d; S.followToday = false; S.view = 'today'; requestSteps(S.date); render(); },
   toggle: el => toggleHabit(el.dataset.h),
+  focusAmt: (el, e) => { if (e.target.closest('input')) return; const i = $(`#a-${el.dataset.h}`); if (i) { i.focus(); i.select(); } },
+  amtAdd: el => { const h = D().habits[el.dataset.h]; if (!h) return; setAmount(h, S.date, Math.round(((amtOf(h, S.date) || 0) + stepOf(h)) * 100) / 100, true); },
   focusSteps: () => { const i = $('#s-in'); if (i) { i.scrollIntoView({ block: 'center', behavior: REDUCED ? 'auto' : 'smooth' }); setTimeout(() => i.focus(), 250); } toast(L('Deze vinkt zichzelf af zodra je stappen het doel halen.', 'This ticks itself once your steps reach the goal.'), 3000); },
   finish: () => finishDay(),
   steps: () => { S.stepsAsked[S.date] = false; requestSteps(S.date); toast(L('Stappen ophalen…', 'Getting steps…'), 1200); },
@@ -922,10 +944,15 @@ const ACT = {
   month: el => { const [y, m] = S.month.split('-').map(Number); const d = new Date(y, m - 1 + (+el.dataset.n), 1); S.month = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; render(); },
   addHabit: () => openHabitModal(null),
   editHabit: el => openHabitModal(el.dataset.h),
-  hmSugg: el => { const k = el.dataset.k; if ($('#hm-kind')) $('#hm-kind').value = k; hmShowKind(k); if (k === 'steps') $('#hm-target').value = el.dataset.v; else $('#hm-title').value = el.dataset.t; $('#hm-freq').value = el.dataset.f; },
+  hmSugg: el => { const k = el.dataset.k; if ($('#hm-kind')) $('#hm-kind').value = k; hmShowKind(k); if (k === 'steps') $('#hm-target').value = el.dataset.v; else $('#hm-title').value = el.dataset.t; if (k === 'amount') { $('#hm-min').value = decIn(+el.dataset.v); $('#hm-unit').value = el.dataset.u; $('#hm-step').value = decIn(+el.dataset.st); } $('#hm-freq').value = el.dataset.f; },
   hmSave: el => {
     const id = el.dataset.h, h = id ? D().habits[id] : null;
     const steps = h ? isSteps(h) : $('#hm-kind')?.value === 'steps';
+    const amt = h ? isAmount(h) : $('#hm-kind')?.value === 'amount';
+    const min = amt ? parseAmt($('#hm-min').value) : 0, unit = amt ? ($('#hm-unit').value || '').trim().slice(0, 16) : '';
+    const stepIn = amt && ($('#hm-step').value || '').trim() ? parseAmt($('#hm-step').value) : null;
+    if (amt && !(min > 0 && min <= 100000)) { toast(L('Vul een minimum per dag in, bijvoorbeeld 20', 'Enter a minimum a day, for example 20')); return; }
+    if (amt && stepIn != null && !(stepIn > 0 && stepIn <= 100000)) { toast(L('Vul bij "Per tik op +" een getal in, of laat het leeg', 'Enter a number for "Per tap on +", or leave it empty')); return; }
     const title = steps ? '' : ($('#hm-title').value || '').trim();
     if (!steps && !title) { toast(L('Geef je habit een naam', 'Give your habit a name')); return; }
     const target = steps ? parseInt(($('#hm-target').value || '').replace(/\D/g, ''), 10) : 0;
@@ -935,10 +962,11 @@ const ACT = {
       const upd = { perWeek: times, period, weeks: wk };
       if (steps) { if (target !== targetOn(h, today())) upd.targets = [...(h.targets || []).filter(x => x.from !== today()), { from: today(), v: target }]; }
       else upd.title = title;
+      if (amt) { upd.unit = unit; upd.step = stepIn; if (min !== targetOn(h, today())) upd.targets = [...(h.targets || []).filter(x => x.from !== today()), { from: today(), v: min }]; }
       put([S.code, 'habits', id], upd);
     } else {
       if (!canAdd(S.me)) { toast(L('Geen plek vrij', 'No free spot')); return; }
-      addHabit(title, times, wk, 0, period, steps ? { kind: 'steps', targets: [{ from: today(), v: target }] } : {});
+      addHabit(title, times, wk, 0, period, steps ? { kind: 'steps', targets: [{ from: today(), v: target }] } : amt ? { kind: 'amount', unit, step: stepIn, targets: [{ from: today(), v: min }] } : {});
     }
     closeModal(); render();
   },
@@ -959,6 +987,12 @@ const ACT = {
 };
 const CHG = {
   weight: el => { const v = el.value.trim().replace(',', '.'); const n = v === '' ? null : Math.round(parseFloat(v) * 10) / 10; if (v !== '' && (isNaN(n) || n < 20 || n > 400)) { toast(L('Vul je gewicht in kilo in, bijvoorbeeld 72,5', 'Enter your weight in kilos, for example 72.5')); return; } setDay(S.me, S.date, { weight: n }); },
+  amount: el => {
+    const h = D().habits[el.dataset.h]; if (!h) return;
+    const raw = el.value.trim(), v = raw === '' ? null : parseAmt(raw);
+    if (raw !== '' && (v == null || v < 0 || v > 100000)) { toast(L('Vul een getal in, bijvoorbeeld 25 of 1,5', 'Enter a number, for example 25 or 1.5')); return; }
+    setAmount(h, S.date, v, false);
+  },
   steps: el => { const v = el.value.replace(/\D/g, ''); setSteps(S.date, v === '' ? null : Math.min(200000, parseInt(v, 10)), 'manual'); },
   hmKind: el => hmShowKind(el.value),
   name: el => { const v = el.value.trim(); if (v) put([S.code, 'people', S.me], { name: v.slice(0, 24) }); },
@@ -989,16 +1023,21 @@ function openHabitModal(id) {
   const h = id ? D().habits[id] : null; const r = rules();
   if (!h && !canAdd(S.me)) { toast(L(`Alle ${r.startSlots} plekken zijn bezet`, `All ${r.startSlots} spots are taken`)); return; }
   const have = new Set(currentHabits(S.me).map(x => x.title));
-  const hasSteps = !!stepsHabit(S.me), steps = h ? isSteps(h) : false;
+  const hasSteps = !!stepsHabit(S.me), steps = h ? isSteps(h) : false, amt = h ? isAmount(h) : false;
   const sugg = SUGGEST.filter(s => s.steps ? !hasSteps : !have.has(s.nl) && !have.has(s.en));
   modal(`<h3>${h ? L('Habit aanpassen', 'Edit habit') : L('Nieuwe habit', 'New habit')}</h3>
-    ${h ? '' : `<div class="sugg" style="--pc:${color(S.me)}">${sugg.map(s => `<button data-act="hmSugg" data-t="${esc(sTitle(s))}" data-k="${s.steps ? 'steps' : 'check'}" data-v="${s.steps || ''}" data-f="${({ month: 'm', biweek: 'b' })[s.p] || 'w'}${s.w}">${esc(sTitle(s))}</button>`).join('')}</div>`}
-    ${h ? '' : `<label class="field"><span>${L('Soort', 'Type')}</span><select class="inp" id="hm-kind" data-chg="hmKind"><option value="check">${L('Zelf afvinken', 'Tick it off yourself')}</option>${hasSteps ? '' : `<option value="steps">${L('Stappendoel (vinkt zichzelf af)', 'Step goal (ticks itself)')}</option>`}</select></label>`}
+    ${h ? '' : `<div class="sugg" style="--pc:${color(S.me)}">${sugg.map(s => `<button data-act="hmSugg" data-t="${esc(sTitle(s))}" data-k="${s.steps ? 'steps' : s.amt ? 'amount' : 'check'}" data-v="${s.steps || s.amt?.min || ''}" data-u="${s.amt ? esc(sUnit(s)) : ''}" data-st="${s.amt?.step || ''}" data-f="${({ month: 'm', biweek: 'b' })[s.p] || 'w'}${s.w}">${esc(sLabel(s))}</button>`).join('')}</div>`}
+    ${h ? '' : `<label class="field"><span>${L('Soort', 'Type')}</span><select class="inp" id="hm-kind" data-chg="hmKind"><option value="check">${L('Zelf afvinken', 'Tick it off yourself')}</option><option value="amount">${L('Hoeveelheid met minimum', 'Amount with a minimum')}</option>${hasSteps ? '' : `<option value="steps">${L('Stappendoel (vinkt zichzelf af)', 'Step goal (ticks itself)')}</option>`}</select></label>`}
     <label class="field${steps ? ' hidden' : ''}" id="hm-title-f"><span>${L('Naam', 'Name')}</span><input class="inp" id="hm-title" maxlength="40" value="${esc(h && !steps ? h.title : '')}" placeholder="${L('Bijvoorbeeld: 20 minuten wandelen', 'For example: walk for 20 minutes')}"></label>
     <label class="field${steps ? '' : ' hidden'}" id="hm-target-f"><span>${L('Stappen per dag', 'Steps a day')}</span><input class="inp" id="hm-target" inputmode="numeric" value="${h && steps ? targetOn(h, today()) : 6000}"></label>
+    <div class="${amt ? '' : 'hidden'}" id="hm-amt-f">
+      <div class="row"><label class="field" style="flex:1"><span>${L('Minimum per dag', 'Minimum a day')}</span><input class="inp" id="hm-min" inputmode="decimal" value="${amt ? esc(decIn(targetOn(h, today()))) : ''}" placeholder="20"></label>
+      <label class="field" style="flex:1"><span>${L('Eenheid', 'Unit')}</span><input class="inp" id="hm-unit" maxlength="16" value="${amt ? esc(h.unit || '') : ''}" placeholder="${L('push-ups, liter, km', 'push-ups, litres, km')}"></label></div>
+      <label class="field"><span>${L('Per tik op +', 'Per tap on +')}</span><input class="inp" id="hm-step" inputmode="decimal" value="${amt ? esc(decIn(stepOf(h))) : ''}" placeholder="${L('automatisch', 'automatic')}"></label>
+      <p class="small muted" style="margin:6px 0 0">${L('Vul elke dag in hoeveel je deed. Haal je het minimum, dan vinkt hij zichzelf af. Meer mag altijd.', 'Fill in how much you did each day. Reach the minimum and it ticks itself off. More is always fine.')}</p></div>
     <div class="row"><label class="field" style="flex:1"><span>${L('Hoe vaak', 'How often')}</span><select class="inp" id="hm-freq">${freqOptions(h ? `${({ month: 'm', biweek: 'b', week: 'w' })[kindOf(h)]}${h.perWeek}` : 'w5')}</select></label>
     <label class="field" style="flex:1"><span>${L('Keer op rij voor vast', 'In a row to master')}</span><select class="inp" id="hm-weeks">${[2, 3, 4, 5, 6, 8].map(v => `<option ${(h?.weeks || r.weeks) === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
-    <p class="small muted${steps ? '' : ' hidden'}" id="hm-steps-note">${L('Een nieuw doel geldt vanaf vandaag; eerdere dagen houden het oude doel.', 'A new goal counts from today; earlier days keep the old goal.')}</p>
+    <p class="small muted${steps || amt ? '' : ' hidden'}" id="hm-steps-note">${L('Een nieuw doel geldt vanaf vandaag; eerdere dagen houden het oude doel.', 'A new goal counts from today; earlier days keep the old goal.')}</p>
     <button class="btn pc" style="--pc:${color(S.me)}" data-act="hmSave" data-h="${h?.id || ''}">${L('Opslaan', 'Save')}</button>
     ${h ? `<button class="btn ghost" data-act="hmArchive" data-h="${h.id}" style="color:var(--bad)">${L('Stoppen met deze habit', 'Stop this habit')}</button>` : ''}
     <button class="btn ghost" data-act="close">${L('Annuleren', 'Cancel')}</button>`);
@@ -1006,6 +1045,7 @@ function openHabitModal(id) {
 function hmShowKind(k) {
   $('#hm-title-f')?.classList.toggle('hidden', k === 'steps');
   $('#hm-target-f')?.classList.toggle('hidden', k !== 'steps');
+  $('#hm-amt-f')?.classList.toggle('hidden', k !== 'amount');
   $('#hm-steps-note')?.classList.add('hidden');
 }
 function toggleHabit(hid) {
@@ -1028,8 +1068,23 @@ function celebrateCheck(h, d) {
     setTimeout(() => { Sound.play(K === 'week' ? 'cheer' : 'perfect'); if (K !== 'week') confetti([color(S.me), '#2F9E44', '#F59F00'], 120); toast(L(`${what} gehaald voor “${htitle(h)}”! +${pts} punten`, `${what} done for “${htitle(h)}”! +${pts} points`)); }, 200);
   } else if (isSteps(h)) {
     setTimeout(() => toast(L(`Stappendoel gehaald! ${num(targetOn(h, d))} stappen`, `Step goal reached! ${num(targetOn(h, d))} steps`)), 150);
+  } else if (isAmount(h)) {
+    setTimeout(() => toast(L(`Minimum gehaald voor “${h.title}”! ${fmtAmt(amtOf(h, d))} ${h.unit || ''}`, `Minimum reached for “${h.title}”! ${fmtAmt(amtOf(h, d))} ${h.unit || ''}`)), 150);
   }
   checkMastery();
+}
+// A new amount for today: reaching the minimum counts as a tick; double the minimum gets an extra cheer.
+function setAmount(h, d, v, tapped) {
+  const before = isDone(h, d), old = amtOf(h, d) || 0, min = targetOn(h, d);
+  setDay(S.me, d, { vals: { [h.id]: v } });
+  render();
+  const row = app.querySelector(`.habit[data-h="${h.id}"]`);
+  if (tapped) { const b = row?.querySelector('.amtplus'); if (b) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); } }
+  const now = isDone(h, d);
+  if (!before && now) { row?.classList.add('pop'); celebrateCheck(h, d); return; }
+  if (before && !now) { Sound.play('uncheck'); return; }
+  if (now && old < 2 * min && (v || 0) >= 2 * min) { Sound.play('cheer'); buzz(30); confetti([color(S.me), '#16A766'], 70); toast(L(`Dubbel je minimum! ${fmtAmt(v)} ${h.unit || ''}`, `Double your minimum! ${fmtAmt(v)} ${h.unit || ''}`)); return; }
+  if (tapped) { Sound.seq.tap = [[520 + 500 * Math.min(1, (v || 0) / min), .05]]; Sound.play('tap'); buzz(8); }
 }
 // Steps came in (typed or from Samsung Health): if that reached the step goal, celebrate it like a tick.
 function setSteps(d, steps, src) {
@@ -1100,12 +1155,13 @@ function seedDemo() {
     [b]: { id: b, name: 'Noor', color: '#8B5CF6', created, stepGoal: 8000, reminder: '22:00', nag: 20, remind: true } }, habits: {}, days: {}, cheers: [] };
   const H = st[code].habits;
   const add = (id, pid, s, perWeek, c, p, masteredOn = null) => { H[id] = { id, pid, title: sTitle(SUGGEST[s]), perWeek, weeks: 3, created: c, order: Object.keys(H).length, masteredOn, archived: null, _p: p }; };
-  add('h1', a, 4, 4, start, .8, addDays(start, 27));
-  add('h2', a, 7, 6, start, .74);
-  add('h3', a, 5, 5, addDays(start, 28), .82);
-  add('h4', b, 3, 6, start, .9, addDays(start, 24));
-  add('h5', b, 8, 5, start, .7);
-  add('h6', b, 10, 5, addDays(start, 25), .78);
+  add('h1', a, 5, 4, start, .8, addDays(start, 27));
+  add('h2', a, 8, 6, start, .74);
+  add('h3', a, 6, 5, addDays(start, 28), .82);
+  add('h4', b, 3, 6, start, .9, addDays(start, 24)); Object.assign(H.h4, { kind: 'amount', unit: L('liter', 'litres'), step: 0.25, targets: [{ from: start, v: 2 }] });
+  add('h5', b, 9, 5, start, .7);
+  add('h6', b, 11, 5, addDays(start, 25), .78);
+  add('h10', a, 4, 5, addDays(start, 34), .75); Object.assign(H.h10, { kind: 'amount', unit: 'push-ups', step: 10, targets: [{ from: addDays(start, 34), v: 20 }] });
   add('h7', a, 1, 1, start, -1); H.h7.period = 'month';
   add('h8', b, 2, 1, start, -2); H.h8.period = 'biweek';
   add('h9', b, 0, 5, addDays(start, 30), 0); Object.assign(H.h9, { kind: 'steps', title: '', targets: [{ from: addDays(start, 30), v: 8000 }] });
@@ -1115,13 +1171,15 @@ function seedDemo() {
       if (d === t && pid === a) continue;
       const skip = d !== t && rnd() < 0.05;
       const done = {}; for (const h of Object.values(H)) if (h.pid === pid && h.created <= d) done[h.id] = h._p === -1 ? d.slice(8) === '19' : h._p === -2 ? parse(d).getDay() === 6 && rnd() < .5 : rnd() < h._p;
-      const doc = { date: d, pid, done, steps: Math.round(4000 + rnd() * 9000), updated: 0 };
+      const vals = {};
+      for (const h of Object.values(H)) if (h.kind === 'amount' && h.id in done) { const m = h.targets[0].v, st = h.step; vals[h.id] = Math.round((done[h.id] ? m * (1 + rnd() * 0.6) : m * rnd() * 0.9) / st) * st; delete done[h.id]; }
+      const doc = { date: d, pid, done, vals, steps: Math.round(4000 + rnd() * 9000), updated: 0 };
       if (rnd() < 0.6) doc.weight = Math.round((pid === a ? (wa -= 0.04 + (rnd() - .5) * .3) : (wb -= 0.02 + (rnd() - .5) * .25)) * 10) / 10;
       if (!skip && d !== t) doc.filledAt = parse(d).getTime() + 21.6 * 3600e3;
       st[code].days[dayKey(d, pid)] = doc;
     }
   }
-  st[code].days[dayKey(t, a)] = { date: t, pid: a, done: { h2: true }, steps: 6120, weight: Math.round(wa * 10) / 10 };
+  st[code].days[dayKey(t, a)] = { date: t, pid: a, done: { h2: true }, vals: { h10: 10 }, steps: 6120, weight: Math.round(wa * 10) / 10 };
   for (const h of Object.values(H)) delete h._p;
   st[code].cheers.push({ id: 'c1', from: b, to: a, date: addDays(t, -1), ts: Date.now() - 20 * 3600e3 });
   LS.set('seenCheer', Date.now());

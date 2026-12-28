@@ -518,6 +518,18 @@ window.onNativeSteps = (d, steps, status) => {
   scheduleRender();
 };
 window.onNativeResume = () => { if (S.followToday && S.date !== today()) S.date = today(); S.stepsAsked = {}; if (S.screen === 'main') { requestSteps(S.date); render(); } };
+window.onNativeToast = m => toast(String(m).slice(0, 200), 5000);
+// Android app 1.1 and 1.2 can't open a photo picker (1.2 may fail on camera photos): say so if nothing opens.
+const appVersion = () => { try { return N && N.version ? String(N.version()) : ''; } catch { return ''; } };
+function chooserHint() {
+  if (!N || appVersion()) return;
+  let left = false; const mark = () => { left = true; };
+  window.addEventListener('blur', mark, { once: true }); document.addEventListener('visibilitychange', mark, { once: true });
+  setTimeout(() => {
+    window.removeEventListener('blur', mark); document.removeEventListener('visibilitychange', mark);
+    if (!left) toast(L('Opent er niets? Installeer de nieuwste Koelkast-app (versie 1.3), over de huidige heen. Daarmee kun je een foto kiezen of maken.', 'Nothing opens? Install the latest Koelkast app (version 1.3) over the current one. With it you can choose or take a photo.'), 8000);
+  }, 1600);
+}
 window.onNativeBack = () => {
   if (modalOpen()) { closeModal(); return true; }
   if (S.screen === 'main' && S.view !== 'today') { go('today'); return true; }
@@ -1206,7 +1218,7 @@ function viewSettings() {
     <label class="litem" style="margin-top:10px"><span class="t">${L('Geluiden', 'Sounds')}</span><input type="checkbox" id="set-snd" data-chg="sound" ${S.sound ? 'checked' : ''} style="width:24px;height:24px"></label>
     <button class="btn ghost" data-act="copyMine">${L('Mijn persoonlijke link kopiëren', 'Copy my personal link')}</button>
     <p class="small muted">${L('Met die link open je Koelkast als jezelf op een ander toestel. Deel hem met niemand anders.', 'With that link you open Koelkast as yourself on another device. Share it with nobody else.')}</p>
-    <button class="btn ghost" data-act="logout" style="color:var(--bad)">${L('Ontkoppel dit toestel', 'Unlink this device')}</button></section>
+    <button class="btn ghost" data-act="logout" style="color:var(--bad)">${L('Ontkoppel dit toestel', 'Unlink this device')}</button>${appVersion() ? `<p class="small muted" style="margin-top:12px">${L('Android-app', 'Android app')} ${esc(appVersion())}</p>` : N ? `<p class="small muted" style="margin-top:12px">${L('Android-app: oude versie. Installeer de nieuwste.', 'Android app: old version. Install the latest.')}</p>` : ''}</section>
   </div>`;
 }
 function iosGuide(p) {
@@ -1529,6 +1541,7 @@ async function copyText(t) {
 
 /* ---------- events ---------- */
 document.addEventListener('click', e => {
+  if (e.target.closest('.bkpick')) chooserHint();
   const g = e.target.closest('[data-go]'); if (g) { go(g.dataset.go); return; }
   if (e.target.id === 'modal') { closeModal(); return; }
   const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;

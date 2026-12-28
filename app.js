@@ -73,8 +73,8 @@ const FRIDGE = `<svg class="fridge" viewBox="0 0 240 300" aria-hidden="true">
   <rect x="40" y="10" width="160" height="280" rx="22" fill="var(--card)" stroke="var(--line)" stroke-width="4"/>
   <line x1="40" y1="96" x2="200" y2="96" stroke="var(--line)" stroke-width="4"/>
   <rect x="178" y="34" width="8" height="40" rx="4" fill="var(--line)"/><rect x="178" y="118" width="8" height="70" rx="4" fill="var(--line)"/>
-  <g transform="rotate(-4 120 190)"><rect x="66" y="118" width="100" height="134" rx="6" fill="#fff" stroke="#E6DFD1" stroke-width="2"/>
-  ${[0, 1, 2, 3, 4].map(i => `<rect x="78" y="${136 + i * 22}" width="12" height="12" rx="3" fill="${i < 3 ? '#2F9E44' : 'none'}" stroke="${i < 3 ? '#2F9E44' : '#C9C1B1'}" stroke-width="2"/>${i < 3 ? `<path d="m81 ${142 + i * 22} 2.5 2.5 4.5-5" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round"/>` : ''}<rect x="98" y="${139 + i * 22}" width="${52 - (i % 2) * 14}" height="6" rx="3" fill="#E6DFD1"/>`).join('')}</g>
+  <g transform="rotate(-4 120 190)"><rect x="66" y="118" width="100" height="134" rx="6" fill="#fff" stroke="#DEE7EE" stroke-width="2"/>
+  ${[0, 1, 2, 3, 4].map(i => `<rect x="78" y="${136 + i * 22}" width="12" height="12" rx="3" fill="${i < 3 ? '#16A766' : 'none'}" stroke="${i < 3 ? '#16A766' : '#C3CFD9'}" stroke-width="2"/>${i < 3 ? `<path d="m81 ${142 + i * 22} 2.5 2.5 4.5-5" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round"/>` : ''}<rect x="98" y="${139 + i * 22}" width="${52 - (i % 2) * 14}" height="6" rx="3" fill="#DEE7EE"/>`).join('')}</g>
   <circle cx="114" cy="120" r="11" fill="#3B6CF6"/><circle cx="160" cy="58" r="10" fill="#8B5CF6"/><circle cx="72" cy="50" r="8" fill="#E8590C"/></svg>`;
 
 /* ---------- state ---------- */
@@ -206,7 +206,10 @@ function potOf(pid, month) {
   return { amt, items };
 }
 const slotsUsed = pid => currentHabits(pid).filter(h => !h.masteredOn).length;
-const canAdd = pid => slotsUsed(pid) < rules().startSlots;
+const MAX_HABITS = 15;
+const ambitious = pid => !!D().people[pid]?.ambitious;
+// Ambitious mode: you decide how many habits you build at once; the unlock rule doesn't apply to you.
+const canAdd = pid => ambitious(pid) ? currentHabits(pid).length < MAX_HABITS : slotsUsed(pid) < rules().startSlots;
 
 /* ---------- storage ---------- */
 function firestoreStore() {
@@ -366,8 +369,19 @@ function scheduleRender() {
   render();
 }
 document.addEventListener('focusout', () => setTimeout(() => { if (S.pending && !app.contains(document.activeElement) && !modalOpen()) render(); }, 60));
+function applyTheme() {
+  const m = LS.get('theme', 'auto'), h = new Date().getHours();
+  const dark = m === 'dark' || (m === 'auto' && (h >= 21 || h < 7)) || (m === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  const t = dark ? 'dark' : 'light';
+  if (document.documentElement.dataset.theme !== t) document.documentElement.dataset.theme = t;
+  const tc = $('#tc'); if (tc) tc.content = dark ? '#0F151B' : '#F5F9FC';
+  try { if (N && N.setTheme) N.setTheme(dark); } catch { }
+}
+setInterval(applyTheme, 60_000);
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
+  applyTheme();
   if (S.followToday && S.date !== today()) { S.date = today(); S.month = today().slice(0, 7); }
   if (S.screen === 'main') { requestSteps(S.date); render(); }
 });
@@ -419,7 +433,7 @@ function celebrateMastery(h) {
   const mine = h.pid === S.me, wk = weeksNeeded(h);
   Sound.play('unlock'); buzz(60); confetti([color(h.pid), '#2F9E44', '#F59F00', '#ffffff'], 220);
   modal(`<div class="big">🏆</div><h3 style="text-align:center;margin-top:10px">${mine ? L('Gewoonte vast!', 'Habit mastered!') : esc(nameOf(h.pid)) + L(' heeft een gewoonte vast!', ' mastered a habit!')}</h3>
-    <p style="text-align:center">“${esc(htitle(h))}” ${L(`is ${wk} ${inRow(h, wk)} op rij gelukt.`, `worked ${wk} ${inRow(h, wk)} in a row.`)}${mine ? L(' Er is een plek vrij voor een nieuwe habit.', ' There is room for a new habit.') : ''}</p>
+    <p style="text-align:center">“${esc(htitle(h))}” ${L(`is ${wk} ${inRow(h, wk)} op rij gelukt.`, `worked ${wk} ${inRow(h, wk)} in a row.`)}${mine && !ambitious(h.pid) ? L(' Er is een plek vrij voor een nieuwe habit.', ' There is room for a new habit.') : ''}</p>
     ${mine ? `<button class="btn good" data-act="addHabit">${L('Kies een nieuwe habit', 'Choose a new habit')}</button>` : ''}
     <button class="btn ghost" data-act="close">${mine ? L('Later', 'Later') : L('Mooi!', 'Nice!')}</button>`, true);
 }
@@ -512,12 +526,13 @@ function viewJoin() {
   </div>`;
 }
 function viewPick() {
-  const ob = S.ob; ob.sel = ob.sel || []; const max = rules().startSlots, wk = rules().weeks;
+  const ob = S.ob; ob.sel = ob.sel || []; const max = rules().startSlots, wk = rules().weeks, amb = !!ob.amb;
   return `<div class="welcome" style="--pc:${color(S.me)}"><h1 style="font-size:32px">${L('Kies je eerste habits', 'Choose your first habits')}</h1>
-    <p>${L(`Begin met ${max}. Haal je een habit ${wk} weken op rij, dan mag er een nieuwe bij.`, `Start with ${max}. Keep a habit up ${wk} weeks in a row and you can add a new one.`)}</p>
+    <p>${amb ? L('Kies er zoveel als je wilt.', 'Choose as many as you like.') : L(`Begin met ${max}. Haal je een habit ${wk} weken op rij, dan mag er een nieuwe bij.`, `Start with ${max}. Keep a habit up ${wk} weeks in a row and you can add a new one.`)}</p>
+    <label class="toggle"><span class="t">${L('Ambitieuze modus', 'Ambitious mode')}<small>${L('Zelf bepalen hoeveel habits je tegelijk opbouwt', 'Decide yourself how many habits you build at once')}</small></span><input type="checkbox" id="ob-amb" data-chg="obAmb" ${amb ? 'checked' : ''}></label>
     <div class="sugg">${SUGGEST.map((s, i) => `<button data-act="obSugg" data-i="${i}" aria-pressed="${ob.sel.includes(i)}">${esc(sTitle(s))}</button>`).join('')}</div>
     <label class="field"><span>${L('Of typ je eigen habit', 'Or type your own habit')}</span><input class="inp" id="ob-own" maxlength="40" placeholder="${L('Bijvoorbeeld: 20 minuten wandelen', 'For example: walk for 20 minutes')}"></label>
-    <p class="small muted" style="text-align:left">${L('Gekozen', 'Chosen')}: ${ob.sel.length}/${max}. ${L('Hoe vaak per week verander je later in Instellingen.', 'You can set how often per week later in Settings.')}</p>
+    <p class="small muted" style="text-align:left">${L('Gekozen', 'Chosen')}: ${ob.sel.length}${amb ? '' : '/' + max}. ${L('Hoe vaak per week verander je later in Instellingen.', 'You can set how often per week later in Settings.')}</p>
     <button class="btn pc" data-act="obPickGo">${L('Verder', 'Next')}</button></div>`;
 }
 function viewInvite() {
@@ -694,7 +709,8 @@ function viewProgress() {
     let slot = '';
     if (p.id === S.me) {
       const used = slotsUsed(p.id), max = rules().startSlots;
-      if (used < max) slot = `<button class="btn ghost" data-act="addHabit">${I.plus} ${L('Nieuwe habit kiezen', 'Choose a new habit')} (${plural(max - used, 'plek vrij', 'plekken vrij', 'spot free', 'spots free')})</button>`;
+      if (ambitious(p.id)) slot = canAdd(p.id) ? `<button class="btn ghost" data-act="addHabit">${I.plus} ${L('Nieuwe habit kiezen', 'Choose a new habit')}</button>` : '';
+      else if (used < max) slot = `<button class="btn ghost" data-act="addHabit">${I.plus} ${L('Nieuwe habit kiezen', 'Choose a new habit')} (${plural(max - used, 'plek vrij', 'plekken vrij', 'spot free', 'spots free')})</button>`;
       else {
         const best = hs.filter(h => !h.masteredOn).map(h => ({ h, left: weeksNeeded(h) - streakOf(h).withCurrent })).sort((a, b) => a.left - b.left)[0];
         const left = best?.left ?? 0;
@@ -766,7 +782,9 @@ function viewSettings() {
   const habitList = hs.map(h => `<div class="litem"><span class="t">${esc(htitle(h))}${h.masteredOn ? mastered() : ''}<div class="small muted">${h.perWeek}× ${per(h)} · ${L(`${weeksNeeded(h)} ${inRow(h, weeksNeeded(h))} voor vast`, `${weeksNeeded(h)} ${inRow(h, weeksNeeded(h))} to master`)}</div></span>
     <button class="iconbtn" data-act="editHabit" data-h="${h.id}" aria-label="${L('Bewerk', 'Edit')} ${esc(htitle(h))}">${I.edit}</button></div>`).join('');
   const used = slotsUsed(S.me);
-  const addBtn = canAdd(S.me) ? `<button class="btn ghost" data-act="addHabit">${I.plus} ${L('Nieuwe habit', 'New habit')} (${plural(r.startSlots - used, 'plek vrij', 'plekken vrij', 'spot free', 'spots free')})</button>`
+  const amb = ambitious(S.me);
+  const ambToggle = `<label class="toggle" style="margin-top:10px"><span class="t">${L('Ambitieuze modus', 'Ambitious mode')}<small>${L('Zelf bepalen hoeveel habits je tegelijk opbouwt. De vrijspeelregel geldt dan niet voor jou.', "Decide yourself how many habits you build at once. The unlock rule then doesn't apply to you.")}</small></span><input type="checkbox" id="set-amb" data-chg="ambitious" ${amb ? 'checked' : ''}></label>`;
+  const addBtn = amb ? (canAdd(S.me) ? `<button class="btn ghost" data-act="addHabit">${I.plus} ${L('Nieuwe habit', 'New habit')}</button>` : `<p class="small muted">${L(`Maximaal ${MAX_HABITS} habits.`, `${MAX_HABITS} habits at most.`)}</p>`) : canAdd(S.me) ? `<button class="btn ghost" data-act="addHabit">${I.plus} ${L('Nieuwe habit', 'New habit')} (${plural(r.startSlots - used, 'plek vrij', 'plekken vrij', 'spot free', 'spots free')})</button>`
     : `<div class="lock" style="margin-top:10px">${I.lock}<span>${L(`Alle ${r.startSlots} plekken zijn bezet. Haal een habit ${r.weeks} weken op rij, dan komt er een plek vrij.`, `All ${r.startSlots} spots are taken. Keep a habit up ${r.weeks} weeks in a row to free a spot.`)}</span></div>`;
   let remind;
   if (N) {
@@ -784,7 +802,7 @@ function viewSettings() {
     <label class="field"><span>${L('Naam', 'Name')}</span><input class="inp" id="set-name" data-chg="name" maxlength="24" value="${esc(p.name)}"></label>
     <div class="field"><span>${L('Kleur', 'Colour')}</span>${swatches(p.color, partner?.color, 'setColor')}</div>
     ${stepsHabit(S.me) ? `<p class="small muted" style="margin:12px 0 0">${L('Je stappendoel staat bij je habits.', 'Your step goal is one of your habits.')}</p>` : `<label class="field"><span>${L('Stappendoel per dag', 'Daily step goal')}</span><input class="inp" id="set-goal" data-chg="goal" inputmode="numeric" value="${p.stepGoal || 8000}"></label>`}</section>
-  <section class="card"><h3 style="font-size:20px">${L('Jouw habits', 'Your habits')}</h3><div class="list">${habitList || `<p class="muted">${L('Nog geen habits.', 'No habits yet.')}</p>`}</div>${addBtn}</section>
+  <section class="card"><h3 style="font-size:20px">${L('Jouw habits', 'Your habits')}</h3>${ambToggle}<div class="list">${habitList || `<p class="muted">${L('Nog geen habits.', 'No habits yet.')}</p>`}</div>${addBtn}</section>
   <section class="card"><h3 style="font-size:20px">${L('Herinnering', 'Reminder')}</h3>
     <p class="muted small" style="margin:4px 0 0">${L('Elke avond een seintje als je nog niet hebt ingevuld. Vul je daarna nog steeds niet in, dan gaat de wekker.', "Every evening a nudge if you haven't filled in yet. Still nothing after that? Then the alarm goes off.")}</p>
     <div class="row" style="margin-top:10px"><label class="field" style="flex:1;margin:0"><span>${L('Herinnering om', 'Reminder at')}</span><input class="inp" type="time" id="set-rem" data-chg="reminder" value="${esc(p.reminder || '21:30')}"></label>
@@ -799,7 +817,8 @@ function viewSettings() {
     <label class="field" style="flex:1"><span>${L('Weken op rij voor vast', 'Weeks in a row to master')}</span>${sel('set-wk', 'weeks', [2, 3, 4, 5, 6, 8].map(v => [v, v]), r.weeks)}</label></div>
     <p class="small muted">${L('Deze spelregels gelden voor jullie allebei.', 'These rules apply to both of you.')}</p></section>
   <section class="card"><h3 style="font-size:20px">${L('Dit toestel', 'This device')}</h3>
-    <label class="litem"><span class="t">${L('Geluiden', 'Sounds')}</span><input type="checkbox" id="set-snd" data-chg="sound" ${S.sound ? 'checked' : ''} style="width:24px;height:24px"></label>
+    <label class="field" style="margin-top:0"><span>${L('Donkere modus', 'Dark mode')}</span>${sel('set-theme', 'theme', [['auto', L("Alleen 's avonds en 's nachts (21:00–07:00)", 'Evenings and nights only (21:00–07:00)')], ['light', L('Nooit', 'Never')], ['system', L('Zoals mijn telefoon', 'Like my phone')], ['dark', L('Altijd', 'Always')]], LS.get('theme', 'auto'))}</label>
+    <label class="litem" style="margin-top:10px"><span class="t">${L('Geluiden', 'Sounds')}</span><input type="checkbox" id="set-snd" data-chg="sound" ${S.sound ? 'checked' : ''} style="width:24px;height:24px"></label>
     <button class="btn ghost" data-act="copyMine">${L('Mijn persoonlijke link kopiëren', 'Copy my personal link')}</button>
     <p class="small muted">${L('Met die link open je Koelkast als jezelf op een ander toestel. Deel hem met niemand anders.', 'With that link you open Koelkast as yourself on another device. Share it with nobody else.')}</p>
     <button class="btn ghost" data-act="logout" style="color:var(--bad)">${L('Ontkoppel dit toestel', 'Unlink this device')}</button></section>
@@ -869,11 +888,12 @@ const ACT = {
     if (IOS && !STANDALONE) history.replaceState(null, '', `${location.pathname}${location.search}#j=${S.code}&p=${pid}`);
     render();
   },
-  obSugg: el => { const i = +el.dataset.i, sel = S.ob.sel || (S.ob.sel = []); const k = sel.indexOf(i); if (k >= 0) sel.splice(k, 1); else if (sel.length < rules().startSlots) sel.push(i); else toast(L(`Begin met maximaal ${rules().startSlots}`, `Start with ${rules().startSlots} at most`)); render(); },
+  obSugg: el => { const i = +el.dataset.i, sel = S.ob.sel || (S.ob.sel = []); const k = sel.indexOf(i); if (k >= 0) sel.splice(k, 1); else if (S.ob.amb || sel.length < rules().startSlots) sel.push(i); else toast(L(`Begin met maximaal ${rules().startSlots}`, `Start with ${rules().startSlots} at most`)); render(); },
   obPickGo: async () => {
     const own = ($('#ob-own')?.value || '').trim();
     const list = (S.ob.sel || []).map(i => ({ t: SUGGEST[i].steps ? '' : sTitle(SUGGEST[i]), w: SUGGEST[i].w, p: SUGGEST[i].p, x: SUGGEST[i].steps ? { kind: 'steps', targets: [{ from: today(), v: SUGGEST[i].steps }] } : {} }));
-    if (own && list.length < rules().startSlots) list.push({ t: own, w: 5 });
+    if (own && (S.ob.amb || list.length < rules().startSlots)) list.push({ t: own, w: 5 });
+    if (S.ob.amb) put([S.code, 'people', S.me], { ambitious: true });
     if (!list.length) { toast(L('Kies minstens één habit', 'Choose at least one habit')); return; }
     list.forEach((s, i) => addHabit(s.t, s.w, rules().weeks, i, s.p, s.x));
     if (S.ob.creator && !partnerOf(S.me)) S.screen = 'invite';
@@ -950,7 +970,10 @@ const CHG = {
   potUnfilled: el => { const v = parseFloat(el.value.replace(',', '.')); if (v >= 0) put([S.code], { potUnfilled: v }); },
   startSlots: el => put([S.code], { startSlots: +el.value }),
   weeks: el => put([S.code], { weeks: +el.value }),
-  sound: el => { S.sound = el.checked; LS.set('sound', S.sound); if (S.sound) Sound.play('check'); }
+  sound: el => { S.sound = el.checked; LS.set('sound', S.sound); if (S.sound) Sound.play('check'); },
+  ambitious: el => { put([S.code, 'people', S.me], { ambitious: el.checked }); if (el.checked) { Sound.play('unlock'); confetti([color(S.me), '#16A766', '#F08C00'], 90); toast(L('Ambitieuze modus aan. Kies zelf hoeveel habits je opbouwt.', 'Ambitious mode on. You decide how many habits you build.')); } else toast(L(`Gewone modus: ${rules().startSlots} habits tegelijk in opbouw.`, `Normal mode: ${rules().startSlots} habits in progress at once.`)); render(); },
+  obAmb: el => { S.ob.amb = el.checked; S.ob.sel = S.ob.sel || []; if (!el.checked) S.ob.sel = S.ob.sel.slice(0, rules().startSlots); render(); },
+  theme: el => { LS.set('theme', el.value); applyTheme(); }
 };
 function addHabit(title, perWeek, weeks, i, period = 'week', extra = {}) {
   const id = 'h' + rid(10);
@@ -1107,5 +1130,6 @@ function seedDemo() {
 }
 
 if ('serviceWorker' in navigator && !DEMO && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
+applyTheme();
 boot();
 })();

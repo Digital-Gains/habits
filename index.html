@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Koelkast</title>
 <meta name="description" content="Samen habits bijhouden / Track habits together: weight, steps and habits per day, live with your partner.">
-<meta name="theme-color" content="#FAF7F0" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#16140F" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" id="tc" content="#F5F9FC">
+<script>/* Light by day; dark only in the evening and at night, unless chosen otherwise on this device. Runs before the page draws, so it never flashes. */
+(function(){var m="auto";try{m=JSON.parse(localStorage.getItem("kk.theme"))||"auto"}catch(e){}var h=new Date().getHours();var d=m==="dark"||(m==="auto"&&(h>=21||h<7))||(m==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light";document.getElementById("tc").content=d?"#0F151B":"#F5F9FC"})();</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -19,18 +20,18 @@
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet">
 <style>
 :root{
-  color-scheme:light dark;
-  --bg:light-dark(#FAF7F0,#16140F);
-  --card:light-dark(#FFFFFF,#211E17);
-  --sunk:light-dark(#F1ECE1,#2B271F);
-  --line:light-dark(#E6DFD1,#383228);
-  --ink:light-dark(#1F1B16,#F3EEE4);
-  --muted:light-dark(#7A7266,#A39A8C);
-  --good:light-dark(#2F9E44,#51CF66);
-  --goodbg:light-dark(#E6F6E9,#1D3322);
-  --bad:light-dark(#E03131,#FF6B6B);
-  --badbg:light-dark(#FDECEC,#3A1F1F);
-  --warn:light-dark(#E8590C,#FF922B);
+  color-scheme:light;
+  --bg:light-dark(#F5F9FC,#0F151B);
+  --card:light-dark(#FFFFFF,#18212A);
+  --sunk:light-dark(#EEF4F8,#222C36);
+  --line:light-dark(#DEE7EE,#2E3A46);
+  --ink:light-dark(#10202E,#EEF3F7);
+  --muted:light-dark(#6A7A88,#95A3B0);
+  --good:light-dark(#16A766,#3DDC84);
+  --goodbg:light-dark(#E2F6EC,#14301F);
+  --bad:light-dark(#EF4444,#FF6B6B);
+  --badbg:light-dark(#FDECEC,#3A1F22);
+  --warn:light-dark(#F08C00,#FFA94D);
   --me:#3B6CF6; --them:#8B5CF6;
   --r:20px;
   --safe-b:env(safe-area-inset-bottom,0px);
@@ -45,6 +46,8 @@ input,select{font-size:16px}
 h1,h2,h3{margin:0;line-height:1.1;font-weight:900}
 :focus-visible{outline:3px solid var(--me);outline-offset:2px;border-radius:10px}
 .hidden{display:none!important}
+:root[data-theme=dark]{color-scheme:dark}
+:root[data-theme=light]{color-scheme:light}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* layout */
@@ -130,6 +133,10 @@ nav button[aria-current=page] svg{color:var(--me)}
 .btn.pc{background:var(--pc);color:#fff}
 .btn.ghost{background:var(--sunk);color:var(--ink)}
 .btn.good{background:var(--good);color:light-dark(#fff,#0B2B13)}
+.toggle{display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;background:var(--sunk);cursor:pointer}
+.toggle .t{flex:1;font-weight:800}
+.toggle .t small{display:block;font-weight:700;color:var(--muted);font-size:13px;margin-top:2px}
+.toggle input{width:24px;height:24px;accent-color:var(--me);flex:none}
 .btn:disabled{opacity:.45}
 .btn.sm{min-height:44px;font-size:15px;width:auto;padding:0 16px;margin:0}
 .btn svg{width:22px;height:22px;flex:none}
@@ -248,8 +255,8 @@ canvas.fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-
 </div></nav>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="modal" class="hidden" role="dialog" aria-modal="true"><div class="box" id="modalBox"></div></div>
-<script src="config.js?v=7"></script>
+<script src="config.js?v=8"></script>
 <script src="vendor/firebase.js"></script>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

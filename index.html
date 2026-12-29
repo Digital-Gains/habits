@@ -137,7 +137,7 @@ nav button[aria-current=page] svg{color:var(--me)}
 .tprog.fix .bar i{background:var(--warn)}
 .tbig{display:flex;justify-content:center}
 .turtle .t-eye{transform-box:fill-box;transform-origin:center;animation:t-blink 5s infinite}
-.turtle .t-all{transform-box:view-box;transform-origin:98px 203px;animation:t-breathe 3.4s ease-in-out infinite}
+.turtle .t-all{transform-box:view-box;transform-origin:96px 202px;animation:t-breathe 3.4s ease-in-out infinite}
 .turtle.m-party .t-all{animation:t-hop .8s ease-in-out infinite}
 .turtle .t-fx{transform-box:view-box}
 .turtle.m-party .t-fx{animation:t-fall 1.6s ease-in-out infinite alternate}
@@ -145,7 +145,7 @@ nav button[aria-current=page] svg{color:var(--me)}
 .turtle.m-grumpy .t-fx{animation:t-puff 1.8s ease-in-out infinite}
 .turtle .t-plate.np{transform-box:fill-box;transform-origin:center;animation:t-pop .6s cubic-bezier(.3,1.6,.5,1)}
 .turtle.bump .t-all{animation:t-bump .5s ease-out}
-.turtle .t-shell{transform-box:view-box;transform-origin:96px 128px}
+.turtle .t-shell{transform-box:view-box;transform-origin:92px 128px}
 .turtle.shake .t-shell{animation:t-shake .45s 3}
 .turtle.fix .t-shell{animation:t-glow .9s}
 @keyframes t-blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
@@ -252,6 +252,7 @@ textarea.inp{min-height:150px;resize:vertical;line-height:1.45;font-family:inher
 .banner.info{background:var(--sunk)}
 .banner b{font-weight:900}
 .banner .x{margin-left:auto;font-weight:900;padding:0 4px}
+.banner .btn.sm{flex:none;width:auto;white-space:nowrap;padding:0 16px;margin:0}
 
 .shake{animation:shake .45s}
 @keyframes shake{20%{transform:translateX(-7px)}40%{transform:translateX(7px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
@@ -362,9 +363,9 @@ canvas.fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-
 </div></nav>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="modal" class="hidden" role="dialog" aria-modal="true"><div class="box" id="modalBox"></div></div>
-<script src="config.js?v=16"></script>
+<script src="config.js?v=17"></script>
 <script src="vendor/firebase.js?v=2"></script>
-<script src="turtle.js?v=16"></script>
-<script src="app.js?v=16"></script>
+<script src="turtle.js?v=17"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>

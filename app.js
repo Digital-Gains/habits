@@ -780,7 +780,11 @@ function msNudge() {
 const NOTE_MAX = 1500;
 const isBookHabit = h => !isSteps(h) && !isAmount(h) && /boek|book/i.test(h.title || '');
 const coverOk = c => typeof c === 'string' && c.length < 400000 && /^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(c);
-const booksOf = pid => Object.values(D().books || {}).filter(b => b.pid === pid && !b.deleted && b.title)
+// A reading-list item is a book document with status 'want'; once read it becomes a book on the shelf.
+const wantsOf = pid => Object.values(D().books || {}).filter(b => b.pid === pid && !b.deleted && b.title && b.status === 'want').sort((a, b) => (b.created || 0) - (a.created || 0));
+const safeUrl = u => { try { const x = new URL(String(u || '').trim()); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch { return ''; } };
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+const booksOf = pid => Object.values(D().books || {}).filter(b => b.pid === pid && !b.deleted && b.title && b.status !== 'want')
   .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created || 0) - (a.created || 0));
 const hashOf = s => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
 function coverArt(b) {
@@ -792,7 +796,8 @@ function coverArt(b) {
 const notePars = t => String(t || '').trim().split(/\n\s*\n/).map(p => `<p>${esc(p.trim()).replace(/\n/g, '<br>')}</p>`).join('');
 function viewLibrary() {
   const ppl = people(); if (!S.libP || !D().people[S.libP]) S.libP = S.me;
-  const pid = S.libP, mine = pid === S.me, books = booksOf(pid);
+  const pid = S.libP, mine = pid === S.me, books = booksOf(pid), wants = wantsOf(pid), tab = S.libTab === 'want' ? 'want' : 'read';
+  const tabs = `<div class="tabs2" role="group"><button data-act="libTab" data-t="read" aria-pressed="${tab === 'read'}">📚 ${L('Gelezen', 'Read')}<b>${books.length}</b></button><button data-act="libTab" data-t="want" aria-pressed="${tab === 'want'}">🔖 ${L('Leeslijst', 'Reading list')}<b>${wants.length}</b></button></div>`;
   const seg = ppl.length > 1 ? `<div class="seg" role="group">${ppl.map(x => `<button data-act="libP" data-p="${x.id}" aria-pressed="${x.id === pid}" style="--pc:${x.color}">${esc(x.id === S.me ? L('Mijn boeken', 'My books') : x.name)}</button>`).join('')}</div>` : '';
   const years = {}; books.forEach(b => (years[(b.date || '').slice(0, 4) || '–'] = years[(b.date || '').slice(0, 4) || '–'] || []).push(b));
   const rows = list => { const out = []; for (let i = 0; i < list.length; i += 3) out.push(list.slice(i, i + 3)); return out; };
@@ -801,8 +806,49 @@ function viewLibrary() {
   const who = D().people[pid];
   const empty = `<section class="card" style="--pc:${who.color}"><div class="tstrip">${Turtle.svg({ mood: 'read', ...shellArgs(pid), size: 96 })}<div class="bubble"><p>${mine ? L('Nog geen boeken op je plank. Heb je een boek uitgelezen? Zet het hier neer, met een foto van de voorkant en wat je ervan vond.', "No books on your shelf yet. Finished one? Put it here, with a photo of the cover and what you thought of it.") : L(`${who.name} heeft nog geen boeken op de plank.`, `${who.name} has no books on the shelf yet.`)}</p></div></div></section>`;
   return `<div class="top"><div class="grow"><h1>${L('Bibliotheek', 'Library')}</h1><div class="muted small">${books.length ? plural(books.length, 'boek gelezen', 'boeken gelezen', 'book read', 'books read') : L('Je gelezen boeken, met je notities', 'The books you read, with your notes')}</div></div></div>${demoBanner()}
-    ${seg}${mine ? `<button class="btn good" data-act="bookNew" style="margin:0 0 6px">${I.plus} ${L('Boek toevoegen', 'Add a book')}</button>` : ''}
-    ${books.length ? shelves : empty}`;
+    ${seg}${tabs}${tab === 'want' ? wantList(pid, mine, wants) : `${mine ? `<button class="btn good" data-act="bookNew" style="margin:0 0 6px">${I.plus} ${L('Boek toevoegen', 'Add a book')}</button>` : ''}
+    ${books.length ? shelves : empty}`}`;
+}
+function wantList(pid, mine, wants) {
+  const who = D().people[pid];
+  const quick = mine ? `<div class="wadd"><input class="inp" id="want-new" maxlength="120" placeholder="${L('Boektip? Typ de titel…', 'Book tip? Type the title…')}" autocomplete="off" enterkeyhint="done" aria-label="${L('Titel van een boek dat je wilt lezen', 'Title of a book you want to read')}"><button class="btn good" data-act="wantAdd" aria-label="${L('Op de leeslijst', 'Add to the reading list')}">${I.plus}</button></div>
+    <p class="small muted" style="margin:6px 2px 12px">${L('Zo opgeslagen. Tik later op een boek om de schrijver, wie het aanraadde of een link toe te voegen.', 'Saved in a second. Tap a book later to add the author, who recommended it or a link.')}</p>`
+    : `<p class="small muted" style="margin:0 2px 12px">🎁 ${L(`Cadeau-idee nodig? Dit zijn boeken die ${esc(who.name)} graag wil lezen.`, `Need a present idea? These are books ${esc(who.name)} would like to read.`)}</p>`;
+  const row = w => { const meta = [w.tipFrom ? L(`Tip van ${esc(w.tipFrom)}`, `Tip from ${esc(w.tipFrom)}`) : '', w.created ? esc(shortDate(ymd(new Date(w.created)))) : ''].filter(Boolean).join(' · ');
+    return `<div class="wrow"><button class="wmain" data-act="wantOpen" data-b="${esc(w.id)}"><span class="book mini">${coverArt(w)}</span><span class="t">${esc(w.title)}${w.author ? `<small>${esc(w.author)}</small>` : ''}${meta ? `<small class="muted">${meta}</small>` : ''}</span></button>${mine ? `<button class="wdone" data-act="wantRead" data-b="${esc(w.id)}">${I.check}<span>${L('Gelezen', 'Read')}</span></button>` : ''}</div>`; };
+  const empty = `<section class="card" style="--pc:${who.color}"><div class="tstrip">${Turtle.svg({ mood: 'read', ...shellArgs(pid), size: 90 })}<div class="bubble"><p>${mine ? L('Hoor je een boektip, op een feestje of al scrollend? Zet hem hier, dan vergeet je hem niet.', 'Hear about a good book, at a party or while scrolling? Put it here so you won’t forget it.') : L(`${esc(who.name)} heeft nog niets op de leeslijst.`, `${esc(who.name)} has nothing on the reading list yet.`)}</p></div></div></section>`;
+  return quick + (wants.length ? `<div class="list">${wants.map(row).join('')}</div>` : empty);
+}
+function addWant() {
+  const i = $('#want-new'), title = (i?.value || '').trim().slice(0, 120);
+  if (!title) { i?.focus(); return; }
+  put([S.code, 'books', rid(12)], { pid: S.me, status: 'want', title, created: Date.now(), updated: Date.now() });
+  Sound.play('check'); buzz(15); toast(L(`🔖 “${title}” staat op je leeslijst`, `🔖 “${title}” is on your reading list`));
+  render(); $('#want-new')?.focus();
+}
+function openWant(w) {
+  const link = safeUrl(w?.link), linkA = link ? `<a class="wlink" href="${esc(link)}" target="_blank" rel="noopener noreferrer">↗ ${L('Open de link', 'Open the link')} <span class="muted">${esc(hostOf(link))}</span></a>` : '';
+  if (w && w.pid !== S.me) {
+    modal(`<div class="bdetail"><div class="book big">${coverArt(w)}</div><h3 style="text-align:center;margin-top:16px">${esc(w.title)}</h3>${w.author ? `<p class="muted" style="text-align:center;margin:2px 0 0;font-weight:800">${esc(w.author)}</p>` : ''}
+      ${w.tipFrom ? `<p class="small muted" style="text-align:center;margin-top:6px">💡 ${L('Tip van', 'Tip from')} ${esc(w.tipFrom)}</p>` : ''}${w.why ? `<div class="bnote">${notePars(w.why)}</div>` : ''}${linkA}
+      <button class="btn ghost" data-act="close">${L('Sluiten', 'Close')}</button></div>`);
+    return;
+  }
+  S.bk = { id: w?.id || rid(12), cover: coverOk(w?.cover) ? w.cover : '', isNew: !w, sure: false };
+  modal(`<h3>${w ? L('Op je leeslijst', 'On your reading list') : L('Boektip opslaan', 'Save a book tip')}</h3>
+    <div class="bkform"><label class="bkpick">${bkPreview()}<input type="file" id="bk-file" accept="image/*" data-chg="bkFile" class="vh"></label>
+      <div class="bkfields">
+        <label class="field" style="margin-top:0"><span>${L('Titel', 'Title')}</span><input class="inp" id="bk-title" maxlength="120" value="${esc(w?.title || '')}" autocomplete="off"></label>
+        <label class="field"><span>${L('Schrijver', 'Author')}</span><input class="inp" id="bk-author" maxlength="80" value="${esc(w?.author || '')}" autocomplete="off"></label>
+        <label class="field"><span>${L('Tip van', 'Tip from')}</span><input class="inp" id="w-tip" maxlength="60" value="${esc(w?.tipFrom || '')}" placeholder="${L('Wie raadde hem aan?', 'Who recommended it?')}" autocomplete="off"></label>
+      </div></div>
+    ${S.bk.cover ? `<button class="linkbtn small" data-act="bkNoCover" style="margin-top:6px">${L('Foto weghalen', 'Remove photo')}</button>` : ''}
+    <label class="field"><span>${L('Waarom wil je hem lezen?', 'Why do you want to read it?')}</span><textarea class="inp" id="w-why" rows="3" maxlength="500" style="min-height:90px" placeholder="${L('Waar gaat het over, wat hoorde je erover?', 'What is it about, what did you hear about it?')}">${esc(w?.why || '')}</textarea></label>
+    <label class="field"><span>${L('Link (optioneel)', 'Link (optional)')}</span><input class="inp" id="w-link" inputmode="url" maxlength="500" value="${esc(w?.link || '')}" placeholder="${L('Bijv. de post waar je hem zag', 'e.g. the post where you saw it')}" autocomplete="off"></label>
+    ${linkA}
+    <button class="btn good" data-act="wantSave">${L('Opslaan', 'Save')}</button>
+    ${w ? `<button class="btn" data-act="wantRead" data-b="${esc(w.id)}">📚 ${L('Gelezen! Zet hem op de plank', 'Read it! Put it on the shelf')}</button><button class="btn ghost danger" data-act="wantDel">${L('Van de leeslijst halen', 'Remove from the list')}</button>` : ''}
+    <button class="btn ghost" data-act="close">${L('Annuleren', 'Cancel')}</button>`);
 }
 function openBook(id) {
   const b = D().books?.[id]; if (!b || b.deleted) return;
@@ -810,13 +856,17 @@ function openBook(id) {
   modal(`<div class="bdetail"><div class="book big" style="--pc:${color(b.pid)}">${coverArt(b)}</div>
     <h3 style="text-align:center;margin-top:16px">${esc(b.title)}</h3>${b.author ? `<p class="muted" style="text-align:center;margin:2px 0 0;font-weight:800">${esc(b.author)}</p>` : ''}
     ${when ? `<p class="small muted" style="text-align:center;margin-top:6px">${L('Uitgelezen op', 'Finished on')} ${esc(when)}</p>` : ''}
+    ${b.tipFrom ? `<p class="small muted" style="text-align:center;margin-top:2px">💡 ${L('Tip van', 'Tip from')} ${esc(b.tipFrom)}</p>` : ''}
     ${b.note ? `<div class="bnote">${notePars(b.note)}</div>` : mine ? `<p class="small muted" style="text-align:center">${L('Nog geen notitie. Tik op Bewerken om er een te schrijven.', 'No note yet. Tap Edit to write one.')}</p>` : ''}
     ${mine ? `<button class="btn" data-act="bookEdit" data-b="${esc(b.id)}">${L('Bewerken', 'Edit')}</button>` : ''}<button class="btn ghost" data-act="close">${L('Sluiten', 'Close')}</button></div>`);
 }
 const bkPreview = () => `<span class="book big pick" id="bk-prev">${S.bk.cover ? `<img src="${S.bk.cover}" alt="">` : `<span class="ph empty"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><b>${L('Foto van de voorkant', 'Photo of the cover')}</b></span>`}</span>`;
 function openBookModal(b, extra = {}) {
-  S.bk = { id: b?.id || rid(12), cover: coverOk(b?.cover) ? b.cover : '', hid: b?.hid || extra.hid || null, isNew: !b, sure: false };
-  modal(`<h3>${b ? L('Boek bewerken', 'Edit book') : L('Boek toevoegen', 'Add a book')}</h3>
+  const fromWant = !!(b && b.status === 'want');
+  S.bk = { id: b?.id || rid(12), cover: coverOk(b?.cover) ? b.cover : '', hid: b?.hid || extra.hid || null, isNew: !b, fromWant, sure: false };
+  const ws = !b ? wantsOf(S.me).slice(0, 8) : [];
+  modal(`<h3>${fromWant ? L('Uitgelezen! 📚', 'Finished! 📚') : b ? L('Boek bewerken', 'Edit book') : L('Boek toevoegen', 'Add a book')}</h3>
+    ${ws.length ? `<p class="small muted" style="margin:8px 0 0">${L('Van je leeslijst:', 'From your reading list:')}</p><div class="sugg" style="margin-top:6px">${ws.map(w => `<button data-act="bkFromWant" data-b="${esc(w.id)}" aria-pressed="false">${esc(w.title)}</button>`).join('')}</div>` : ''}
     <div class="bkform"><label class="bkpick">${bkPreview()}<input type="file" id="bk-file" accept="image/*" data-chg="bkFile" class="vh"></label>
       <div class="bkfields">
         <label class="field" style="margin-top:0"><span>${L('Titel', 'Title')}</span><input class="inp" id="bk-title" maxlength="120" value="${esc(b?.title || '')}" placeholder="${L('Titel van het boek', 'Book title')}" autocomplete="off"></label>
@@ -826,7 +876,7 @@ function openBookModal(b, extra = {}) {
     ${S.bk.cover ? `<button class="linkbtn small" data-act="bkNoCover" style="margin-top:6px">${L('Foto weghalen', 'Remove photo')}</button>` : ''}
     <label class="field"><span>${L('Notitie', 'Note')} <small class="muted" id="bk-count"></small></span><textarea class="inp" id="bk-note" rows="8" maxlength="${NOTE_MAX}" placeholder="${L('Wat bleef je bij? Wat vond je ervan? Twee, drie alinea’s is genoeg.', 'What stayed with you? What did you think? Two or three paragraphs is plenty.')}">${esc(b?.note || '')}</textarea></label>
     <button class="btn good" data-act="bookSave">${L('Opslaan', 'Save')}</button>
-    ${b ? `<button class="btn ghost danger" data-act="bookDel">${L('Verwijderen', 'Delete')}</button>` : ''}
+    ${b && !fromWant ? `<button class="btn ghost danger" data-act="bookDel">${L('Verwijderen', 'Delete')}</button>` : ''}
     <button class="btn ghost" data-act="close">${L('Annuleren', 'Cancel')}</button>`);
   bkCount();
 }
@@ -1328,6 +1378,34 @@ const ACT = {
   day: el => { const n = +el.dataset.n; const d = addDays(S.date, n); if (d > today()) return; S.date = d; S.followToday = d === today(); requestSteps(d); render(); },
   goto: el => { S.date = el.dataset.d; S.followToday = false; S.view = 'today'; requestSteps(S.date); render(); },
   toggle: el => toggleHabit(el.dataset.h),
+  libTab: el => { S.libTab = el.dataset.t; render(); },
+  wantAdd: () => addWant(),
+  wantOpen: el => openWant(D().books?.[el.dataset.b]),
+  wantRead: el => { const w = D().books?.[el.dataset.b]; if (w) openBookModal(w); },
+  wantSave: () => {
+    const title = $('#bk-title').value.trim().slice(0, 120);
+    if (!title) { toast(L('Vul de titel in', 'Enter the title')); $('#bk-title').focus(); return; }
+    const raw = $('#w-link').value.trim(), link = raw ? safeUrl(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw) : '';
+    if (raw && !link) { toast(L('Deze link klopt niet', 'This link is not valid')); $('#w-link').focus(); return; }
+    const isNew = S.bk.isNew, data = { pid: S.me, status: 'want', title, author: $('#bk-author').value.trim().slice(0, 80), tipFrom: $('#w-tip').value.trim().slice(0, 60), why: $('#w-why').value.slice(0, 500), link, cover: S.bk.cover || '', updated: Date.now() };
+    if (isNew) data.created = Date.now();
+    put([S.code, 'books', S.bk.id], data); closeModal(); toast(isNew ? L(`🔖 “${title}” staat op je leeslijst`, `🔖 “${title}” is on your reading list`) : L('Opgeslagen', 'Saved'));
+  },
+  wantDel: el => {
+    if (!S.bk.sure) { S.bk.sure = true; el.textContent = L('Zeker weten? Tik nog een keer', 'Sure? Tap again'); return; }
+    put([S.code, 'books', S.bk.id], { deleted: true, title: '', author: '', why: '', link: '', cover: '', updated: Date.now() }); closeModal(); toast(L('Van je leeslijst gehaald', 'Removed from your reading list'));
+  },
+  bkFromWant: el => {
+    const w = D().books?.[el.dataset.b]; if (!w) return;
+    const on = el.getAttribute('aria-pressed') !== 'true';
+    document.querySelectorAll('[data-act="bkFromWant"]').forEach(x => x.setAttribute('aria-pressed', 'false'));
+    if (on) {
+      el.setAttribute('aria-pressed', 'true');
+      S.bk.id = w.id; S.bk.isNew = false; S.bk.fromWant = true;
+      $('#bk-title').value = w.title || ''; $('#bk-author').value = w.author || '';
+      if (coverOk(w.cover)) { S.bk.cover = w.cover; const p = $('#bk-prev'); if (p) p.outerHTML = bkPreview(); }
+    } else { S.bk.id = rid(12); S.bk.isNew = true; S.bk.fromWant = false; $('#bk-title').value = ''; $('#bk-author').value = ''; }
+  },
   resetAsk: () => {
     S.resetSure = false;
     const p = partnerOf(S.me), nb = booksOf(S.me).length;
@@ -1368,10 +1446,10 @@ const ACT = {
     const title = $('#bk-title').value.trim().slice(0, 120);
     if (!title) { toast(L('Vul de titel in', 'Enter the title')); $('#bk-title').focus(); return; }
     const dv = $('#bk-date').value, date = /^\d{4}-\d{2}-\d{2}$/.test(dv) && dv <= today() ? dv : today();
-    const isNew = S.bk.isNew, data = { pid: S.me, title, author: $('#bk-author').value.trim().slice(0, 80), date, note: $('#bk-note').value.slice(0, NOTE_MAX), cover: S.bk.cover || '', hid: S.bk.hid || null, updated: Date.now() };
-    if (isNew) data.created = Date.now();
+    const isNew = S.bk.isNew || S.bk.fromWant, data = { pid: S.me, status: 'read', title, author: $('#bk-author').value.trim().slice(0, 80), date, note: $('#bk-note').value.slice(0, NOTE_MAX), cover: S.bk.cover || '', hid: S.bk.hid || null, updated: Date.now() };
+    if (S.bk.isNew) data.created = Date.now();
     put([S.code, 'books', S.bk.id], data); closeModal();
-    if (isNew) { Sound.play('unlock'); buzz(40); confetti([color(S.me), '#F5C243', '#16A766'], 90); toast(L(`📚 “${title}” staat op je plank`, `📚 “${title}” is on your shelf`)); S.libP = S.me; if (S.view !== 'library') go('library'); }
+    if (isNew) { S.libTab = 'read'; Sound.play('unlock'); buzz(40); confetti([color(S.me), '#F5C243', '#16A766'], 90); toast(L(`📚 “${title}” staat op je plank`, `📚 “${title}” is on your shelf`)); S.libP = S.me; if (S.view !== 'library') go('library'); }
     else toast(L('Opgeslagen', 'Saved'));
   },
   bookDel: el => {
@@ -1608,6 +1686,7 @@ document.addEventListener('change', e => { const el = e.target.closest('[data-ch
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && modalOpen()) closeModal();
   if (e.key === 'Enter' && e.target.matches('input[data-chg]')) e.target.blur();
+  if (e.key === 'Enter' && e.target.id === 'want-new') { e.preventDefault(); addWant(); }
   if (e.key === 'Enter' && e.target.id === 'ob-name') ($('[data-act="obCreateGo"]') || $('[data-act="obJoinGo"]'))?.click();
 });
 
@@ -1652,6 +1731,11 @@ function seedDemo() {
   bk('bk1', a, L('De stille haven', 'The Quiet Harbour'), 'M. de Vries', addDays(t, -40), L('Rustig begin, maar halverwege kon ik hem niet meer wegleggen. Het idee dat je een plek pas echt kent als je er een winter hebt doorgebracht, blijft hangen.\n\nHet einde vond ik te snel. Toch een aanrader voor de vakantie.', "A slow start, but halfway through I couldn't put it down. The idea that you only really know a place after spending a winter there stuck with me.\n\nThe ending felt rushed. Still a good holiday read."));
   bk('bk2', a, L('Het jaar van de vos', 'The Year of the Fox'), 'J. Bakker', addDays(t, -10), L('Mooi geschreven over een jaar lang elke ochtend dezelfde wandeling maken. Past goed bij deze app eigenlijk: kleine dingen, elke dag.\n\nMeest onthouden: je merkt verandering pas als je terugkijkt.', 'Beautifully written about taking the same walk every morning for a year. Fits this app, really: small things, every day.\n\nWhat I remember most: you only notice change when you look back.'));
   bk('bk3', a, L('Zout en zon', 'Salt and Sun'), 'L. Jansen', addDays(t, -400), '');
+  const want = (id, pid, title, author, tipFrom, why, daysAgo) => { st[code].books[id] = { id, pid, status: 'want', title, author, tipFrom, why, cover: '', created: parse(addDays(t, -daysAgo)).getTime() + 36e6 }; };
+  want('w1', a, L('De tuin van morgen', 'The Garden of Tomorrow'), 'R. Smit', 'Lisa', L('Ze kon er op het verjaardagsfeest niet over ophouden. Over een vrouw die een verwilderde tuin weer tot leven brengt.', "She couldn't stop talking about it at the birthday party. About a woman bringing an overgrown garden back to life."), 2);
+  want('w2', a, L('Honderd kleine dagen', 'A Hundred Small Days'), '', '', '', 9);
+  want('w3', a, L('Het eiland in de mist', 'The Island in the Fog'), 'K. de Boer', L('podcast', 'podcast'), '', 20);
+  want('w4', b, L('Zeven zomers', 'Seven Summers'), 'E. Visser', 'Sam', '', 5);
   bk('bk4', b, L('Wat de rivier wist', 'What the River Knew'), 'S. Peeters', addDays(t, -20), L('Een familiegeschiedenis langs een rivier, verteld door drie generaties. Ik moest af en toe terugbladeren wie wie was, maar dat was het waard.', 'A family history along a river, told by three generations. I sometimes had to flip back to see who was who, but it was worth it.'));
   st[code].days[dayKey(t, a)] = { date: t, pid: a, done: { h2: true }, vals: { h10: 10 }, steps: 6120, weight: Math.round(wa * 10) / 10 };
   for (const h of Object.values(H)) delete h._p;

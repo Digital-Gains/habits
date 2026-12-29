@@ -188,6 +188,25 @@ textarea.inp{min-height:150px;resize:vertical;line-height:1.45;font-family:inher
 .btn.danger{color:var(--bad)}
 .rlist{margin:6px 0 0;padding-left:20px;font-weight:700;line-height:1.6}
 .btn.danger-solid{background:var(--bad);color:#fff}
+.tabs2{display:flex;gap:8px;margin:0 0 12px}
+.tabs2 button{flex:1;min-height:46px;border-radius:999px;font-weight:900;background:var(--sunk);color:var(--muted);border:2px solid transparent;display:flex;align-items:center;justify-content:center;gap:6px}
+.tabs2 button[aria-pressed=true]{background:var(--card);color:var(--ink);border-color:var(--me);box-shadow:0 2px 8px rgba(16,32,46,.08)}
+.tabs2 b{font-size:12px;background:var(--line);color:var(--ink);border-radius:999px;padding:1px 8px;min-width:22px}
+.wadd{display:flex;gap:8px}
+.wadd .inp{flex:1;min-width:0}
+.wadd .btn{width:54px;flex:none;padding:0;margin:0;display:grid;place-items:center}
+.wadd .btn svg{width:24px;height:24px}
+.wrow{display:flex;align-items:stretch;gap:8px;background:var(--card);border-radius:16px;padding:8px;box-shadow:0 1px 3px rgba(16,32,46,.06)}
+.wmain{flex:1;min-width:0;display:flex;align-items:center;gap:12px;text-align:left;padding:2px}
+.book.mini{width:42px;flex:none;border-radius:2px 5px 5px 2px;box-shadow:0 3px 7px rgba(16,32,46,.2)}
+.book.mini:before{width:4px}
+.book.mini .ph{padding:0}.book.mini .ph b,.book.mini .ph small{display:none}
+.wrow .t{flex:1;min-width:0;font-weight:900;line-height:1.25;overflow-wrap:anywhere}
+.wrow .t small{display:block;font-weight:700;font-size:12px;margin-top:3px}
+.wdone{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:66px;border-radius:12px;background:var(--goodbg);color:var(--good);font-weight:900;font-size:12px}
+.wdone svg{width:22px;height:22px}
+.wlink{display:block;margin-top:12px;padding:12px 14px;border-radius:14px;background:var(--sunk);font-weight:900;color:var(--ink);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wlink .muted{font-weight:700;margin-left:4px}
 .habit.ro{cursor:default}
 .habit.ro:active{transform:none}
 .week{display:flex;gap:3px;margin-left:auto;flex:none}
@@ -343,9 +362,9 @@ canvas.fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-
 </div></nav>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="modal" class="hidden" role="dialog" aria-modal="true"><div class="box" id="modalBox"></div></div>
-<script src="config.js?v=15"></script>
+<script src="config.js?v=16"></script>
 <script src="vendor/firebase.js?v=2"></script>
-<script src="turtle.js?v=15"></script>
-<script src="app.js?v=15"></script>
+<script src="turtle.js?v=16"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>

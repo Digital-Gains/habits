@@ -135,6 +135,9 @@ nav button[aria-current=page] svg{color:var(--me)}
 .tprog .bar{margin-top:4px;height:6px}
 .tprog .bar i{background:var(--pc)}
 .tprog.fix .bar i{background:var(--warn)}
+.tprog.streak{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:8px;font-size:13px;color:var(--ink)}
+.tprog.streak b{font-weight:900;color:var(--warn)}
+.tprog.streak small{color:var(--muted);font-weight:800;white-space:nowrap}
 .tbig{display:flex;justify-content:center}
 .turtle .t-eye{transform-box:fill-box;transform-origin:center;animation:t-blink 5s infinite}
 .turtle .t-all{transform-box:view-box;transform-origin:96px 202px;animation:t-breathe 3.4s ease-in-out infinite}
@@ -363,9 +366,9 @@ canvas.fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-
 </div></nav>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="modal" class="hidden" role="dialog" aria-modal="true"><div class="box" id="modalBox"></div></div>
-<script src="config.js?v=17"></script>
+<script src="config.js?v=18"></script>
 <script src="vendor/firebase.js?v=2"></script>
-<script src="turtle.js?v=17"></script>
-<script src="app.js?v=17"></script>
+<script src="turtle.js?v=18"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>

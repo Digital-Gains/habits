@@ -202,24 +202,65 @@ function xpOf(pid) {
   }
   return xp;
 }
-/* ---------- the turtle's shell ---------- */
-// One plate for every habit reached; 13 make a full shell, which is yours for good.
-// A day not filled in on time (before 02:00 the next night) cracks a plate: the next 3 habits repair it
-// before new plates count again. A high five from your partner counts as one repair step.
-const SHELL = 13, REPAIR = 3;
+/* ---------- the turtle's shell: build it, keep it whole, and score a streak ---------- */
+// Every habit you reach adds a plate, up to 13: a full shell. A habit that can no longer reach its target
+// for its week (or 2 weeks, or month) breaks a plate: the next 3 habits you reach repair it first, and a
+// high five from your partner counts as one repair step. As long as the shell is full and whole, every day
+// you fill in on time adds to your streak score: points for the day, plus a few for each habit that day.
+// A broken plate sets the streak back to 0; your best score stays.
+const SHELL = 13, REPAIR = 3, DAY_PTS = 10, HABIT_PTS = 2;
 let DV = 0; const MEMO = new Map();
 const memo = (key, fn) => { const k = `${key}|${DV}|${today()}|${new Date().getHours()}`; if (MEMO.has(k)) return MEMO.get(k); if (MEMO.size > 60) MEMO.clear(); const v = fn(); MEMO.set(k, v); return v; };
-const shellOf = pid => memo('shell' + pid, () => {
-  const t = today(), now = Date.now(), j = joinDate(pid);
-  const cheerDays = new Set(D().cheers.filter(c => c.to === pid).map(c => c.date));
-  let total = 0; const cracks = [], crackDays = [], shellDates = [];
-  const give = (n, d, repairOnly) => { for (let i = 0; i < n; i++) { if (cracks.length) { if (--cracks[0] <= 0) cracks.shift(); } else if (!repairOnly) { total++; if (total % SHELL === 0) shellDates.push(d); } } };
-  for (let d = j; d <= t; d = addDays(d, 1)) {
-    give(habitsOf(pid, d).filter(h => isDone(h, d)).length, d);
-    if (cheerDays.has(d)) give(1, d, true);
-    if (d !== j && now > parse(d).getTime() + 26 * 3600e3 && !onTime(pid, d)) { cracks.push(REPAIR); crackDays.push(d); }
+const closed = d => Date.now() > parse(d).getTime() + 26 * 3600e3;   // the day is over (filling in counts until 02:00 the next night)
+// The moments a habit could no longer reach its target in a period: one broken plate each.
+function missesOf(pid) {
+  const out = [], j = joinDate(pid), t = today();
+  for (const h of Object.values(D().habits).filter(h => h.pid === pid)) {
+    const first = h.created > j ? h.created : j;
+    for (let st = periodStart(h, first); st <= t; st = nextPeriod(h, st)) {
+      const end = periodEnd(h, st), len = periodLen(h, st);
+      const from = [st, h.created, j].sort().pop(), endExcl = h.archived && h.archived <= end ? h.archived : addDays(end, 1);
+      let avail = 0; for (let d = from; d < endExcl; d = addDays(d, 1)) avail++;
+      if (!avail || avail < Math.ceil(len / 2)) continue;            // a period the habit only partly covers doesn't count
+      const needed = avail >= len ? h.perWeek : Math.max(1, Math.ceil(h.perWeek * avail / len));
+      let done = 0, left = avail;
+      for (let d = from; d < endExcl && d <= t; d = addDays(d, 1)) {
+        if (isDone(h, d)) done++;
+        left--;
+        if (done >= needed) break;
+        if (done + left < needed) { if (closed(d)) out.push({ d, h, key: `${h.id}_${st}`, st }); break; }
+      }
+    }
   }
-  return { total, shells: Math.floor(total / SHELL), plates: total % SHELL, cracks: cracks.length, repair: cracks.length ? REPAIR - cracks[0] : 0, left: cracks.reduce((a, b) => a + b, 0), crackDays, shellDates };
+  return out.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
+}
+const shellOf = pid => memo('shell' + pid, () => {
+  const t = today(), j = joinDate(pid);
+  const cheerDays = new Set(D().cheers.filter(c => c.to === pid).map(c => c.date));
+  const miss = {}; for (const m of missesOf(pid)) (miss[m.d] = miss[m.d] || []).push(m);
+  let plates = 0, streak = 0, score = 0, best = 0, bestDays = 0, start = null, intactBefore = false;
+  const cracks = [], crackEvents = [], fullDates = [], broken = [];
+  const repairOne = () => { if (--cracks[0] <= 0) cracks.shift(); };
+  for (let d = j; d <= t; d = addDays(d, 1)) {
+    const got = habitsOf(pid, d).filter(h => isDone(h, d)).length;
+    for (let k = 0; k < got; k++) { if (cracks.length) repairOne(); else if (plates < SHELL) plates++; }
+    if (cheerDays.has(d) && cracks.length) repairOne();
+    const intact = plates === SHELL && !cracks.length;
+    if (intact && !intactBefore) fullDates.push(d);
+    if (intact && onTime(pid, d)) { if (!streak) start = d; streak++; score += DAY_PTS + HABIT_PTS * got; }
+    else if (intact && d !== t) { if (streak) broken.push({ d, streak, score, start, unfilled: true }); streak = 0; score = 0; start = null; }
+    if (score > best) { best = score; bestDays = streak; }
+    // a habit that could no longer make it breaks a plate at the end of that day
+    for (const m of miss[d] || []) {
+      cracks.push(REPAIR); crackEvents.push({ ...m, streak, score });
+      if (streak) broken.push({ d, streak, score, start });
+      streak = 0; score = 0; start = null;
+    }
+    intactBefore = plates === SHELL && !cracks.length;
+  }
+  const intact = plates === SHELL && !cracks.length;
+  return { plates, full: plates === SHELL, intact, cracks: cracks.length, repair: cracks.length ? REPAIR - cracks[0] : 0, left: cracks.reduce((a, b) => a + b, 0),
+    streak, score, best, bestDays, prevBest: Math.max(0, ...broken.map(b => b.score)), start, crackEvents, fullDates, broken, todayDone: intact && onTime(pid, t), todayPts: DAY_PTS + HABIT_PTS * habitsOf(pid, t).filter(h => isDone(h, t)).length };
 });
 const shellArgs = pid => { const sh = shellOf(pid); return { plates: sh.plates, cracks: sh.cracks, repair: sh.repair, color: color(pid) }; };
 function moodOf(pid) {
@@ -228,75 +269,88 @@ function moodOf(pid) {
   if (sh.cracks) return 'grumpy';
   if (perfect(pid, t)) return 'party';
   if (D().cheers.some(c => c.to === pid && c.date === t)) return 'love';
-  if (filled(pid, t)) return 'happy';
+  if (filled(pid, t)) return sh.intact ? 'proud' : 'happy';
   const ticks = habitsOf(pid, t).filter(h => isDone(h, t)).length;
   if ((!ticks && hr >= 20) || hr >= 22) return 'sleepy';
   return ticks ? 'happy' : 'idle';
 }
 function turtleSay(pid, mood, sh, mine) {
   const t = today(), p = partnerOf(pid), daily = habitsOf(pid, t).filter(h => !isLong(h)), rem = daily.filter(h => !isDone(h, t)).length;
-  if (!mine) return ({ sad: L('Schild in stukken. Een high five helpt repareren.', 'Shell in pieces. A high five helps repair it.'), grumpy: L('Gebarsten schild. Een high five helpt repareren.', 'Cracked shell. A high five helps repair it.'), party: L('Perfecte dag!', 'Perfect day!'), sleepy: L('Nog niet ingevuld…', 'Not filled in yet…') })[mood] || (filled(pid, t) ? L('Dag afgerond.', 'Day finished.') : '');
+  if (!mine) return ({ sad: L('Schild in stukken. Een high five helpt repareren.', 'Shell in pieces. A high five helps repair it.'), grumpy: L('Gebarsten schild. Een high five helpt repareren.', 'Cracked shell. A high five helps repair it.'), party: L('Perfecte dag!', 'Perfect day!'), sleepy: L('Nog niet ingevuld…', 'Not filled in yet…') })[mood] || (sh.streak ? L(`Streak: ${sh.streak} ${sh.streak === 1 ? 'dag' : 'dagen'}, ${sh.score} punten.`, `Streak: ${sh.streak} ${sh.streak === 1 ? 'day' : 'days'}, ${sh.score} points.`) : filled(pid, t) ? L('Dag afgerond.', 'Day finished.') : '');
   const hab = n => n === 1 ? 'habit' : 'habits';
   switch (mood) {
     case 'sad': return L(`Au… mijn schild ligt in stukken. Nog ${sh.left} ${hab(sh.left)} om me te repareren.`, `Ouch… my shell is in pieces. ${sh.left} more ${hab(sh.left)} to repair me.`);
     case 'grumpy': return L(`Hmpf. Er zit een barst in mijn schild. Nog ${sh.left} ${hab(sh.left)} om hem te repareren.`, `Hmph. My shell has a crack. ${sh.left} more ${hab(sh.left)} to repair it.`);
-    case 'party': return L('Perfecte dag! Kijk mijn schild eens glimmen.', 'Perfect day! Look at my shell shine.');
     case 'love': return L(`${p ? p.name : 'Iemand'} gaf je een high five! Daar word ik blij van.`, `${p ? p.name : 'Someone'} sent you a high five! That makes me happy.`);
-    case 'sleepy': return L('Ik word moe… vul je de dag nog in?', "I'm getting sleepy… will you fill in your day?");
+    case 'sleepy': return sh.intact ? L(`Ik word moe… rond je dag af, dan krijg je +${sh.todayPts} streakpunten.`, `I'm getting sleepy… finish your day for +${sh.todayPts} streak points.`) : L('Ik word moe… vul je de dag nog in?', "I'm getting sleepy… will you fill in your day?");
+  }
+  if (sh.intact) {
+    if (sh.todayDone) return L(`Mijn schild is heel! Streak: ${sh.streak} ${sh.streak === 1 ? 'dag' : 'dagen'}, ${sh.score} punten.`, `My shell is whole! Streak: ${sh.streak} ${sh.streak === 1 ? 'day' : 'days'}, ${sh.score} points.`);
+    return L(`Mijn schild is vol en heel. Rond je dag af voor +${sh.todayPts} streakpunten!`, `My shell is full and whole. Finish your day for +${sh.todayPts} streak points!`);
   }
   if (filled(pid, t)) return L('Dag afgerond. Lekker gedaan, tot morgen!', 'Day finished. Well done, see you tomorrow!');
   if (daily.length && !rem) return L('Alles gedaan! Rond je dag af.', 'All done! Finish your day.');
-  if (sh.total && !sh.plates) return L('Een nieuw schild! Op naar plaat 1.', 'A new shell! On to plate 1.');
-  if (mood === 'happy') return L(`Nog ${rem} te gaan vandaag. Elke habit is een plaat!`, `${rem} to go today. Every habit is a plate!`);
-  return L('Klaar voor vandaag? Elke habit is een plaat voor mijn schild.', 'Ready for today? Every habit is a plate for my shell.');
+  const need = SHELL - sh.plates;
+  if (mood === 'party') return L('Perfecte dag! Kijk mijn schild eens glimmen.', 'Perfect day! Look at my shell shine.');
+  if (mood === 'happy') return L(`Nog ${rem} te gaan vandaag. Nog ${need} ${need === 1 ? 'plaat' : 'platen'} tot een vol schild!`, `${rem} to go today. ${need} more ${need === 1 ? 'plate' : 'plates'} to a full shell!`);
+  return L(`Klaar voor vandaag? Nog ${need} ${need === 1 ? 'plaat' : 'platen'}, dan is mijn schild vol en begint je streak.`, `Ready for today? ${need} more ${need === 1 ? 'plate' : 'plates'} and my shell is full, then your streak begins.`);
 }
-// The turtle with its speech bubble. It notices changes itself: a new plate pops on, a repair glows.
+// The turtle with its speech bubble. It notices changes itself: a new plate pops on, a repair glows, the shell shakes.
 function turtleStrip(pid, mine, opts = {}) {
   const sh = shellOf(pid), mood = moodOf(pid), now = Date.now();
   S.tPrev = S.tPrev || {}; S.tAnim = S.tAnim || {};
   const prev = S.tPrev[pid];
-  if (prev && prev.total !== sh.total || prev && prev.left !== sh.left) {
+  if (prev && (prev.plates !== sh.plates || prev.left !== sh.left || prev.score !== sh.score)) {
     let a = null;
-    if (sh.total > prev.total) a = { cls: 'bump', pop: (sh.total - 1) % SHELL, full: sh.plates === 0 };
-    else if (sh.left < prev.left) { a = { cls: 'fix' }; if (mine) setTimeout(() => toastQ(sh.cracks ? L(`🩹 Reparatie ${sh.repair}/${REPAIR}`, `🩹 Repair ${sh.repair}/${REPAIR}`) : L('🩹 Schild gerepareerd! Je schildpad is weer blij.', '🩹 Shell repaired! Your turtle is happy again.'), 2200), 300); }
+    if (sh.plates > prev.plates) a = { cls: 'bump', pop: sh.plates - 1 };
+    else if (sh.left < prev.left) { a = { cls: 'fix' }; if (mine) setTimeout(() => toastQ(sh.cracks ? L(`🩹 Reparatie ${sh.repair}/${REPAIR}`, `🩹 Repair ${sh.repair}/${REPAIR}`) : L('🩹 Schild gerepareerd! Het is weer heel.', '🩹 Shell repaired! It is whole again.'), 2200), 300); }
     else if (sh.left > prev.left) a = { cls: 'shake' };
+    else if (sh.score > prev.score) { a = { cls: 'bump' }; if (mine) setTimeout(() => toastQ(L(`🔥 +${sh.score - prev.score} streakpunten · ${sh.streak} ${sh.streak === 1 ? 'dag' : 'dagen'} op rij`, `🔥 +${sh.score - prev.score} streak points · ${sh.streak} ${sh.streak === 1 ? 'day' : 'days'} in a row`), 3000), 400); }
     if (a) { S.tAnim[pid] = { ...a, until: now + 1600 }; setTimeout(scheduleRender, 1700); }
   }
-  S.tPrev[pid] = { total: sh.total, left: sh.left };
+  S.tPrev[pid] = { plates: sh.plates, left: sh.left, score: sh.score };
   const an = S.tAnim[pid] && S.tAnim[pid].until > now ? S.tAnim[pid] : null;
-  const plates = an?.full ? SHELL : sh.plates;
-  const svg = Turtle.svg({ mood, plates, cracks: an?.full ? 0 : sh.cracks, repair: sh.repair, color: color(pid), size: opts.size || (mine ? 96 : 76), pop: an?.pop ?? -1, cls: an?.cls || '', label: L('Schildpad', 'Turtle') });
-  const say = opts.progress ? `${plural(sh.shells, 'vol schild', 'volle schilden', 'full shell', 'full shells')} · ${plural(sh.total, 'plaat', 'platen', 'plate', 'plates')}` : turtleSay(pid, mood, sh, mine);
-  return `<div class="tstrip${mine ? '' : ' small'}">${svg}<div class="bubble">${say ? `<p>${esc(say)}</p>` : ''}
-    <div class="tprog"><span>${L('Schild', 'Shell')} ${an?.full ? sh.shells : sh.shells + 1} · ${plates}/${SHELL}</span><div class="bar"><i style="width:${Math.round(plates / SHELL * 100)}%"></i></div></div>
-    ${sh.cracks ? `<div class="tprog fix"><span>🩹 ${L('Reparatie', 'Repair')} ${sh.repair}/${REPAIR}${sh.cracks > 1 ? ` · ${plural(sh.cracks, 'barst', 'barsten', 'crack', 'cracks')}` : ''}</span><div class="bar"><i style="width:${Math.round(sh.repair / REPAIR * 100)}%"></i></div></div>` : ''}</div></div>`;
+  const svg = Turtle.svg({ mood, plates: sh.plates, cracks: sh.cracks, repair: sh.repair, color: color(pid), size: opts.size || (mine ? 96 : 76), pop: an?.pop ?? -1, cls: an?.cls || '', label: L('Schildpad', 'Turtle') });
+  const say = opts.progress ? (sh.intact ? L(`Schild vol en heel · record ${sh.best} punten`, `Shell full and whole · best ${sh.best} points`) : L(`Schild ${sh.plates}/${SHELL}${sh.best ? ` · record ${sh.best} punten` : ''}`, `Shell ${sh.plates}/${SHELL}${sh.best ? ` · best ${sh.best} points` : ''}`)) : turtleSay(pid, mood, sh, mine);
+  const bar = (label, pct, cls = '') => `<div class="tprog${cls}"><span>${label}</span><div class="bar"><i style="width:${Math.max(0, Math.min(100, Math.round(pct)))}%"></i></div></div>`;
+  const prog = sh.cracks ? bar(`🩹 ${L('Reparatie', 'Repair')} ${sh.repair}/${REPAIR}${sh.cracks > 1 ? ` · ${plural(sh.cracks, 'barst', 'barsten', 'crack', 'cracks')}` : ''}`, sh.repair / REPAIR * 100, ' fix')
+    : sh.intact ? `<div class="tprog streak"><span>🔥 ${L('Streak', 'Streak')} <b>${sh.streak}</b> ${sh.streak === 1 ? L('dag', 'day') : L('dagen', 'days')} · <b>${sh.score}</b> ${L('punten', 'points')}</span>${sh.best > sh.score ? `<small>${L('Record', 'Best')}: ${sh.best}</small>` : sh.prevBest && sh.score > sh.prevBest ? `<small>${L('Nieuw record!', 'New best!')}</small>` : ''}</div>`
+    : bar(`🐢 ${L('Schild', 'Shell')} ${sh.plates}/${SHELL}`, sh.plates / SHELL * 100);
+  return `<div class="tstrip${mine ? '' : ' small'}">${svg}<div class="bubble">${say ? `<p>${esc(say)}</p>` : ''}${prog}</div></div>`;
 }
+const RULES_ROWS = p => {
+  const row = (e, t) => `<div class="msrow"><span class="e">${e}</span><span class="t">${t}</span></div>`;
+  return row('✨', L('Elke habit die je haalt, is een plaat voor mijn schild. 13 platen is een vol schild.', 'Every habit you reach is a plate for my shell. 13 plates make a full shell.'))
+    + row('💥', L('Haalt een habit zijn doel niet meer (voor de week, 2 weken of maand), dan breekt er een plaat. De volgende 3 habits die je haalt, repareren hem.', "If a habit can no longer reach its target (for the week, 2 weeks or month), a plate breaks. The next 3 habits you reach repair it."))
+    + row('🔥', L(`Is je schild vol en heel? Dan bouw je een streak: elke dag die je op tijd invult geeft ${DAY_PTS} punten, plus ${HABIT_PTS} per habit die dag.`, `Is your shell full and whole? Then you build a streak: every day you fill in on time gives ${DAY_PTS} points, plus ${HABIT_PTS} per habit that day.`))
+    + row('↩️', L('Breekt er een plaat, dan gaat je streak terug naar 0. Je record blijft staan.', 'If a plate breaks, your streak goes back to 0. Your best stays.'))
+    + (p ? row('🙌', L(`Een high five van ${esc(p.name)} helpt repareren.`, `A high five from ${esc(p.name)} helps with the repair.`)) : '');
+};
 function checkCracks() {
   if (S.screen !== 'main' || !S.me || !D().people[S.me]) return;
-  const sh = shellOf(S.me), seen = new Set(LS.get('cracksSeen', [])), p = partnerOf(S.me);
-  if (!LS.get('turtleIntro')) {
-    LS.set('turtleIntro', 1); sh.crackDays.forEach(d => seen.add(d)); LS.set('cracksSeen', [...seen].slice(-300));
-    const row = (e, t) => `<div class="msrow"><span class="e">${e}</span><span class="t">${t}</span></div>`;
-    modal(`<div class="tbig">${Turtle.svg({ mood: sh.cracks ? 'grumpy' : 'happy', ...shellArgs(S.me), size: 150 })}</div>
-      <h3 style="text-align:center;margin-top:4px">${L('Maak kennis met je schildpad', 'Meet your turtle')}</h3>
-      <div class="list">${row('✨', L('Elke habit die je haalt, is een nieuwe plaat voor zijn schild.', 'Every habit you reach is a new plate for its shell.'))}
-      ${row('🐢', L('13 platen is een vol schild. Een vol schild raak je nooit meer kwijt.', '13 plates make a full shell. A full shell is yours for good.'))}
-      ${row('💥', L(`Vul je een dag niet op tijd in, dan barst er een plaat en is je reeks weg. De volgende ${REPAIR} habits gaan dan naar de reparatie.`, `Miss filling in a day and a plate cracks, and your streak is gone. The next ${REPAIR} habits then go to the repair.`))}
-      ${p ? row('🙌', L(`Een high five van ${esc(p.name)} helpt repareren.`, `A high five from ${esc(p.name)} helps with the repair.`)) : ''}</div>
-      ${sh.total ? `<p style="text-align:center;font-weight:800;margin-top:14px">${L(`Met alles wat je al deed: ${plural(sh.shells, 'vol schild', 'volle schilden', 'full shell', 'full shells')} en ${sh.plates} van de ${SHELL} platen.`, `With everything you've done so far: ${plural(sh.shells, 'full shell', 'full shells', 'full shell', 'full shells')} and ${sh.plates} of ${SHELL} plates.`)}${sh.cracks ? ' ' + L('Er zit nog een barst in van een dag die je niet invulde.', "There's still a crack from a day you didn't fill in.") : ''}</p>` : ''}
+  const sh = shellOf(S.me), seen = new Set(LS.get('cracksSeen2', [])), p = partnerOf(S.me);
+  if (!LS.get('turtleIntro2')) {
+    // First time with these rules on this device: explain them once, without replaying old cracks.
+    const had = LS.get('turtleIntro'); LS.set('turtleIntro2', 1); LS.set('turtleIntro', 1);
+    sh.crackEvents.forEach(c => seen.add(c.key)); LS.set('cracksSeen2', [...seen].slice(-300));
+    modal(`<div class="tbig">${Turtle.svg({ mood: sh.cracks ? 'grumpy' : sh.intact ? 'proud' : 'happy', ...shellArgs(S.me), size: 150 })}</div>
+      <h3 style="text-align:center;margin-top:4px">${had ? L('Nieuw: je schild en je streak', 'New: your shell and your streak') : L('Maak kennis met je schildpad', 'Meet your turtle')}</h3>
+      <div class="list">${RULES_ROWS(p)}</div>
+      <p style="text-align:center;font-weight:800;margin-top:14px">${sh.cracks ? L(`Nu: ${sh.plates} platen, ${plural(sh.cracks, 'barst', 'barsten', 'crack', 'cracks')} om te repareren.`, `Now: ${sh.plates} plates, ${plural(sh.cracks, 'crack', 'cracks', 'crack', 'cracks')} to repair.`) : sh.intact ? L(`Je schild is vol en heel. Streak: ${sh.streak} ${sh.streak === 1 ? 'dag' : 'dagen'}, ${sh.score} punten.`, `Your shell is full and whole. Streak: ${sh.streak} ${sh.streak === 1 ? 'day' : 'days'}, ${sh.score} points.`) : L(`Nu: ${sh.plates} van de ${SHELL} platen.`, `Now: ${sh.plates} of ${SHELL} plates.`)}</p>
       <button class="btn good" data-act="close">${L('Leuk, kom op!', "Let's go!")}</button>`, true);
     return;
   }
-  const fresh = sh.crackDays.filter(d => !seen.has(d));
+  const fresh = sh.crackEvents.filter(c => !seen.has(c.key));
   if (!fresh.length) return;
-  fresh.forEach(d => seen.add(d)); LS.set('cracksSeen', [...seen].slice(-300));
-  const show = fresh.filter(d => d >= addDays(today(), -3)); if (!show.length) return;
+  fresh.forEach(c => seen.add(c.key)); LS.set('cracksSeen2', [...seen].slice(-300));
+  const show = fresh.filter(c => c.d >= addDays(today(), -3)); if (!show.length) return;
   Sound.play('fail'); buzz(200);
-  const wd = d => L(dayName(d, { weekday: 'long' }).toLowerCase(), dayName(d, { weekday: 'long' }));
+  const lost = show.find(c => c.streak);
   modal(`<div class="tbig">${Turtle.svg({ mood: sh.cracks >= 3 ? 'sad' : 'grumpy', ...shellArgs(S.me), size: 150, cls: 'shake' })}</div>
-    <h3 style="text-align:center;margin-top:4px">${L('Au! Mijn schild is gebarsten', 'Ouch! My shell cracked')}</h3>
-    <p style="text-align:center">${show.length === 1 ? L(`Je hebt ${wd(show[0])} niet op tijd ingevuld.`, `You didn't fill in ${wd(show[0])} in time.`) : L(`Je hebt ${show.length} dagen niet op tijd ingevuld.`, `You didn't fill in ${show.length} days in time.`)} ${L('Je reeks begint weer bij nul.', 'Your streak starts again from zero.')}</p>
-    <p class="muted" style="text-align:center">${L(`De volgende ${sh.left} habits die je haalt, repareren mijn schild. Pas daarna komen er weer nieuwe platen bij.`, `The next ${sh.left} habits you reach repair my shell. Only then do new plates come again.`)}${p ? ' ' + L(`Een high five van ${esc(p.name)} helpt ook.`, `A high five from ${esc(p.name)} helps too.`) : ''}</p>
+    <h3 style="text-align:center;margin-top:4px">${show.length === 1 ? L('Au! Er is een plaat gebroken', 'Ouch! A plate broke') : L(`Au! Er zijn ${show.length} platen gebroken`, `Ouch! ${show.length} plates broke`)}</h3>
+    <div class="list">${show.map(c => `<div class="litem" style="background:var(--badbg)"><span class="t">${esc(htitle(c.h))}<div class="small muted">${(u => L(`haalt zijn doel voor deze ${u[0]} niet meer`, `can no longer reach its target for this ${u[1]}`))({ week: ['week', 'week'], biweek: ['2 weken', 'two weeks'], month: ['maand', 'month'] }[kindOf(c.h)])}</div></span></div>`).join('')}</div>
+    ${lost ? `<p style="text-align:center;font-weight:800;margin-top:12px;color:var(--bad)">${L(`Je streak van ${lost.streak} ${lost.streak === 1 ? 'dag' : 'dagen'} (${lost.score} punten) is voorbij.`, `Your streak of ${lost.streak} ${lost.streak === 1 ? 'day' : 'days'} (${lost.score} points) is over.`)}${sh.best ? ' ' + L(`Je record van ${sh.best} blijft staan.`, `Your best of ${sh.best} stays.`) : ''}</p>` : ''}
+    <p class="muted" style="text-align:center">${L(`De volgende ${sh.left} habits die je haalt, repareren mijn schild.`, `The next ${sh.left} habits you reach repair my shell.`)}${p ? ' ' + L(`Een high five van ${esc(p.name)} helpt ook.`, `A high five from ${esc(p.name)} helps too.`) : ''}</p>
     <button class="btn" data-act="close">${L('Ik ga je repareren', "I'll fix you")}</button>`, true);
 }
 
@@ -501,7 +555,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   applyTheme();
   if (S.followToday && S.date !== today()) { S.date = today(); S.month = today().slice(0, 7); }
-  if (S.screen === 'main') { requestSteps(S.date); render(); }
+  if (S.screen === 'main') { requestSteps(S.date); render(); clearTimeout(S.crackT); S.crackT = setTimeout(checkCracks, 900); checkMilestones(); }
 });
 
 /* ---------- native (Android) ---------- */
@@ -525,7 +579,7 @@ window.onNativeSteps = (d, steps, status) => {
   }
   scheduleRender();
 };
-window.onNativeResume = () => { if (S.followToday && S.date !== today()) S.date = today(); S.stepsAsked = {}; if (S.screen === 'main') { requestSteps(S.date); render(); } };
+window.onNativeResume = () => { if (S.followToday && S.date !== today()) S.date = today(); S.stepsAsked = {}; if (S.screen === 'main') { requestSteps(S.date); render(); clearTimeout(S.crackT); S.crackT = setTimeout(checkCracks, 900); checkMilestones(); } };
 window.onNativeToast = m => toast(String(m).slice(0, 200), 5000);
 // Android app 1.1 and 1.2 can't open a photo picker (1.2 may fail on camera photos): say so if nothing opens.
 const appVersion = () => { try { return N && N.version ? String(N.version()) : ''; } catch { return ''; } };
@@ -605,7 +659,9 @@ const MS = {
   tf: { e: '🤝', ns: [7, 14, 30, 100, 365], tier: n => n < 30 ? 2 : 3 },
   mst: { e: '🏆', ns: [3, 5, 10, 15], tier: n => n < 5 ? 2 : 3 },
   lvl: { e: '🚀', tier: n => n % 5 ? 1 : 2 },
-  shell: { e: '🐢', tier: n => n % 5 ? 2 : 3 }
+  shell: { e: '🐢', tier: () => 2 },
+  sd: { e: '🔥', ns: [3, 7, 14, 30, 50, 100, 200, 365], tier: n => n < 7 ? 1 : n < 30 ? 2 : 3 },
+  rec: { e: '🏆', tier: () => 2 }
 };
 const CNT_W = [10, 25, 50, 100, 200, 365, 500, 1000], CNT_L = [3, 6, 12, 24, 52];
 const msTier = m => MS[m.type].tier(m.n, m.i);
@@ -641,7 +697,13 @@ function msScan(pid) {
       if (MS.wks.ns.includes(wk)) add('wks', wk, d, `wks${wk}@${ws}`);
     } else if (!isCur) wk = 0;
   }
-  shellOf(pid).shellDates.forEach((d, k) => add('shell', k + 1, d, `shell${k + 1}`));
+  // the shell full and whole (the first time, or again after a repair), streak days, and beating your best
+  const sh = shellOf(pid);
+  sh.fullDates.forEach((d, k) => add('shell', k + 1, d, `full@${d}`));
+  for (const r of [...sh.broken, ...(sh.streak && sh.start ? [{ streak: sh.streak, start: sh.start }] : [])])
+    if (r.start) for (const n of MS.sd.ns) if (r.streak >= n) add('sd', n, addDays(r.start, n - 1), `sd${n}@${r.start}`);
+  const prevBest = Math.max(0, ...sh.broken.map(b => b.score));
+  if (sh.score > prevBest && prevBest > 0) add('rec', sh.score, today(), `rec@${sh.start}`);
   const ms = hs.filter(h => h.masteredOn).map(h => h.masteredOn).sort();
   for (const n of MS.mst.ns) if (ms.length >= n) add('mst', n, ms[n - 1], `mst${n}`);
   return { got, cur: { fill, perf, wk, cnt, sum, steps } };
@@ -680,7 +742,9 @@ function msText(m) {
     case 'tog': return { t: m.n === 1 ? L('Samen een perfecte dag', 'A perfect day together') : L(`${m.n} perfecte dagen samen`, `${m.n} perfect days together`), x: by([L('Jullie trekken elkaar omhoog.', 'You lift each other up.')], [L('Wat een team.', 'What a team.')], [L('Samen sterk. Dit is echt iets van jullie samen.', 'Stronger together. This is truly yours.')]) };
     case 'tf': return { t: L(`Samen ${m.n} dagen op rij ingevuld`, `${m.n} days in a row filled in, together`), x: L('Geen van beiden een dag overgeslagen. Teamwerk.', 'Neither of you skipped a day. Teamwork.') };
     case 'mst': return { t: L(`${m.n} gewoontes vast`, `${m.n} habits mastered`), x: L('Je verzameling groeit.', 'Your collection is growing.') };
-    case 'shell': return { t: L(`Schild ${m.n} compleet`, `Shell ${m.n} complete`), x: m.n === 1 ? L('Je eerste volle schild! Alle 13 platen erop, en die raak je nooit meer kwijt.', 'Your first full shell! All 13 plates on, and it is yours for good.') : L('Alle 13 platen erop. Een nieuw schild begint.', 'All 13 plates on. A new shell begins.') };
+    case 'shell': return { t: m.n === 1 ? L('Je schild is vol!', 'Your shell is full!') : L('Je schild is weer heel!', 'Your shell is whole again!'), x: L(`Alle 13 platen erop. Vanaf nu bouw je een streak: elke dag die je op tijd invult geeft ${DAY_PTS} punten, plus ${HABIT_PTS} per habit.`, `All 13 plates on. From now on you build a streak: every day you fill in on time gives ${DAY_PTS} points, plus ${HABIT_PTS} per habit.`) };
+    case 'sd': return { t: L(`Streak: ${m.n} dagen met een heel schild`, `Streak: ${m.n} days with a whole shell`), x: by([L('Heel blijven is de kunst. Goed bezig!', 'Staying whole is the trick. Nice!')], [L('Je schild blijft heel, dag na dag.', 'Your shell stays whole, day after day.')], [L('Wat een reeks. Hier mag je trots op zijn.', 'What a streak. Be proud of this.')]) };
+    case 'rec': return { t: L('Nieuw record!', 'New best!'), x: L(`Je streak staat op ${m.n} punten, hoger dan ooit.`, `Your streak is at ${m.n} points, higher than ever.`) };
     case 'lvl': return { t: L(`Niveau ${m.n}`, `Level ${m.n}`), x: L('Op naar het volgende.', 'On to the next one.') };
   }
   return { t: '', x: '' };
@@ -693,7 +757,7 @@ function msShow(list) {
   if (mine && list.length === 1 && tier === 1) { Sound.play('cheer'); buzz(25); confetti([pc, '#16A766', '#F08C00'], 60); toastQ(`${MS[top.type].e} ${tx.t}! ${tx.x}`); return; }
   Sound.play(tier === 3 ? 'unlock' : 'perfect'); buzz(tier === 3 ? 90 : 50); confetti([pc, '#16A766', '#F08C00', '#ffffff'], tier === 3 ? 260 : 140);
   const others = list.slice(1).map(m => `<div class="msrow"><span class="e">${MS[m.type].e}</span><span class="t">${esc(msText(m).t)}</span></div>`).join('');
-  modal(`${top.type === 'shell' ? `<div class="tbig">${Turtle.svg({ mood: 'party', plates: SHELL, color: pc, size: 150 })}</div>` : `<div class="big">${MS[top.type].e}</div>`}
+  modal(`${top.type === 'shell' || top.type === 'rec' ? `<div class="tbig">${Turtle.svg({ mood: 'party', plates: SHELL, color: pc, size: 150 })}</div>` : `<div class="big">${MS[top.type].e}</div>`}
     ${mine ? '' : `<p class="small muted" style="text-align:center;margin:8px 0 0">${esc(nameOf(top.pid))}</p>`}
     <h3 style="text-align:center;margin-top:10px">${esc(tx.t)}${tier === 3 ? '!' : ''}</h3>
     <p style="text-align:center">${mine ? esc(tx.x) : L(`${esc(nameOf(top.pid))} is goed bezig. Laat het even weten!`, `${esc(nameOf(top.pid))} is doing great. Let them know!`)}</p>
@@ -734,10 +798,12 @@ function msDedupe(list) {
 }
 // What's next: the closest few milestones, with progress.
 function msNext(pid, cur) {
-  const out = [], nx = (ns, v) => ns.find(n => n > v);
+  const out = [], nx = (ns, v) => ns.find(n => n > v); let n;
   const push = (e, t, v, n, fmt = num) => { if (n) out.push({ e, t, v, n, f: v / n, fmt }); };
-  const sh = shellOf(pid); push('🐢', L(`Schild ${sh.shells + 1} compleet`, `Shell ${sh.shells + 1} complete`), sh.plates, SHELL);
-  let n = nx(MS.fill.ns, cur.fill); push('🔥', L(`${n} dagen op rij ingevuld`, `${n} days in a row filled in`), cur.fill, n);
+  const sh = shellOf(pid);
+  if (!sh.full) push('🐢', L('Een vol schild', 'A full shell'), sh.plates, SHELL);
+  else if (sh.intact) { n = MS.sd.ns.find(x => x > sh.streak); push('🔥', L(`Streak van ${n} dagen`, `A ${n}-day streak`), sh.streak, n); }
+  n = nx(MS.fill.ns, cur.fill); push('🔥', L(`${n} dagen op rij ingevuld`, `${n} days in a row filled in`), cur.fill, n);
   n = nx(MS.perf.ns, cur.perf); push('⭐', L(`${n} perfecte dagen op rij`, `${n} perfect days in a row`), cur.perf, n);
   if (cur.wk) { n = nx(MS.wks.ns, cur.wk); push('🗓️', L(`${n} perfecte weken op rij`, `${n} perfect weeks in a row`), cur.wk, n); }
   for (const h of currentHabits(pid)) {
@@ -1076,7 +1142,7 @@ function personCard(pid, editable) {
   const hs = habitsOf(pid, d), day = dayDoc(pid, d) || {};
   const daily = hs.filter(h => !isLong(h)), monthly = hs.filter(isLong);
   const isF = !!day.filledAt, doneN = daily.filter(h => isDone(h, d)).length;
-  const streak = fillStreak(pid), shells = shellOf(pid).shells;
+  const streak = fillStreak(pid), sh = shellOf(pid);
   const pill = isF ? `<span class="pill ok">${L('Ingevuld', 'Done')}</span>` : d < t ? `<span class="pill no">${L('Niet ingevuld', 'Missed')}</span>` : `<span class="pill todo">${L('Nog invullen', 'To do')}</span>`;
   const goal = stepGoalOf(pid), pct = Math.min(100, Math.round((day.steps || 0) / goal * 100));
   let metrics;
@@ -1107,7 +1173,7 @@ function personCard(pid, editable) {
   return `<section class="card person" id="card-${pid}" style="--pc:${p.color}">
     <div class="chead"><span class="avatar">${esc(initial(p.name))}</span>
       <div style="flex:1;min-width:0"><div class="name">${esc(p.name)}${editable ? L(' (jij)', ' (you)') : ''}</div>
-      <div class="sub">🐢 ${plural(shells, 'schild', 'schilden', 'shell', 'shells')}${streak ? ` · <span class="flame">${I.flame}${streak}</span> ${streak === 1 ? L('dag op rij', 'day in a row') : L('dagen op rij', 'days in a row')}` : ''}</div></div>${pill}</div>
+      <div class="sub">${sh.intact ? `<span class="flame">${I.flame}${sh.streak}</span> ${sh.streak === 1 ? L('dag', 'day') : L('dagen', 'days')} · ${sh.score} ${L('punten', 'points')}` : `🐢 ${sh.plates}/${SHELL}${sh.cracks ? ` · 🩹 ${sh.repair}/${REPAIR}` : ''}${streak ? ` · ${streak} ${streak === 1 ? L('dag ingevuld', 'day filled in') : L('dagen ingevuld', 'days filled in')}` : ''}`}</div></div>${pill}</div>
     ${turtleStrip(pid, editable)}
     <div class="habits">${hs.length ? daily.map(h => habitRow(h, d, editable)).join('') + (monthly.length ? `<div class="sublbl">${L('Per 2 weken of per maand', 'Every 2 weeks or monthly')}${editable ? L(' · vink aan op de dag dat het lukt', ' · tick on the day you do it') : ''}</div>` + monthly.map(h => habitRow(h, d, editable)).join('') : '') : empty}</div>
     ${metrics}${foot}</section>`;
@@ -1186,7 +1252,7 @@ function viewProgress() {
       }
     }
     return `<section class="card person" style="--pc:${p.color}">
-      <div class="chead"><span class="avatar">${esc(initial(p.name))}</span><div style="flex:1"><div class="name">${esc(p.name)}</div><div class="sub">🐢 ${plural(sh.shells, 'vol schild', 'volle schilden', 'full shell', 'full shells')}</div></div></div>
+      <div class="chead"><span class="avatar">${esc(initial(p.name))}</span><div style="flex:1"><div class="name">${esc(p.name)}</div><div class="sub">${sh.intact ? `🔥 ${sh.streak} ${sh.streak === 1 ? L('dag', 'day') : L('dagen', 'days')} · ${sh.score} ${L('punten', 'points')}` : `🐢 ${L('Schild', 'Shell')} ${sh.plates}/${SHELL}`}</div></div></div>
       ${turtleStrip(p.id, p.id === S.me, { progress: true, size: 88 })}
       <div class="stats"><div class="stat"><div class="v">${fillStreak(p.id)}</div><div class="k">${L('dagen op rij ingevuld', 'days in a row filled in')}</div></div>
         <div class="stat"><div class="v">${perf}</div><div class="k">${L('perfecte dagen deze maand', 'perfect days this month')}</div></div>
@@ -1432,7 +1498,7 @@ const ACT = {
     catch (e) { el.disabled = false; S.resetSure = false; el.textContent = L('Wis alles en begin opnieuw', 'Erase everything and start over'); toast(L('Wissen mislukt: ', 'Could not erase: ') + (e.code || e.message)); return; }
     list.forEach(([col, id]) => { if (d[col]) delete d[col][id]; }); DV++;
     put([S.code, 'people', me], { since: Date.now(), lastDate: null, epoch: (d.people[me]?.epoch || 0) + 1 });
-    LS.set('cracksSeen', []); S.tPrev = {}; S.tAnim = {};
+    LS.set('cracksSeen2', []); S.tPrev = {}; S.tAnim = {};
     closeModal();
     S.ob = { reset: true, amb: ambitious(me), sel: [] }; S.screen = 'pick'; window.scrollTo(0, 0); render();
   },
@@ -1656,7 +1722,7 @@ function finishDay() {
     const r = rules(), cost = lost.reduce((s, h) => s + periodEval(h, periodStart(h, d)).misses * r.potMiss, 0);
     modal(`<h3>${L('Niet meer haalbaar', 'Out of reach')}</h3><p class="muted">${L('Dit lukt in deze week (of maand) niet meer, ook niet als je vanaf nu alles doet.', "This can't be done this week (or month) any more, even if you do everything from now on.")}</p>
       <div class="list">${lost.map(h => { const w = periodEval(h, periodStart(h, d)); return `<div class="litem" style="background:var(--badbg)"><span class="t">${esc(htitle(h))}</span><b style="color:var(--bad)">${w.done}/${w.needed}</b></div>`; }).join('')}</div>
-      <p style="font-weight:800;margin-top:14px">${L(`Aan het eind van de periode gaat er ${euro(cost)} in de strafpot en begint je reeks opnieuw.`, `At the end of the period ${euro(cost)} goes into the penalty pot and your streak starts over.`)}</p>
+      <p style="font-weight:800;margin-top:14px">${L(`Vannacht breekt er een plaat van je schild${shellOf(S.me).streak ? ' en gaat je streak terug naar 0' : ''}. Aan het eind van de periode gaat er ${euro(cost)} in de strafpot.`, `Tonight a plate of your shell breaks${shellOf(S.me).streak ? ' and your streak goes back to 0' : ''}. At the end of the period ${euro(cost)} goes into the penalty pot.`)}</p>
       <button class="btn" data-act="close">${L('Balen. Morgen beter.', 'Ugh. Better tomorrow.')}</button>`);
     return;
   }

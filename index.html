@@ -346,6 +346,29 @@ h2.sec{font-size:22px;margin:22px 0 10px}
 /* overlays */
 #toast{position:fixed;left:50%;bottom:calc(96px + var(--safe-b));transform:translateX(-50%) translateY(20px);opacity:0;transition:all .3s;background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:16px;font-weight:800;z-index:60;max-width:calc(100% - 32px);text-align:center;pointer-events:none}
 #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+#tour{position:fixed;inset:0;z-index:55}
+#tour .tblock{position:absolute;inset:0;touch-action:none}
+#tour .thole{position:fixed;border-radius:18px;pointer-events:none;box-shadow:0 0 0 200vmax rgba(8,16,24,.66),0 0 0 3px rgba(255,255,255,.92),0 0 22px 4px rgba(255,255,255,.35);transition:left .32s ease,top .32s ease,width .32s ease,height .32s ease}
+#tour .thole.none{box-shadow:0 0 0 200vmax rgba(8,16,24,.66)}
+#tour .tcard{position:fixed;background:var(--card);color:var(--ink);border-radius:22px;padding:14px 14px 10px;box-shadow:0 20px 44px -14px rgba(0,0,0,.5);transition:top .32s ease,left .32s ease;animation:rise .25s}
+[data-theme=dark] #tour .thole{box-shadow:0 0 0 200vmax rgba(0,0,0,.66),0 0 0 3px rgba(255,255,255,.85),0 0 22px 4px rgba(255,255,255,.18)}
+[data-theme=dark] #tour .thole.none{box-shadow:0 0 0 200vmax rgba(0,0,0,.66)}
+[data-theme=dark] #tour .tcard{box-shadow:0 0 0 1px rgba(255,255,255,.14),0 20px 44px -14px rgba(0,0,0,.8)}
+#tour .tin{overflow:auto;overscroll-behavior:contain}
+#tour .tcard.below:before,#tour .tcard.above:after{content:'';position:absolute;left:calc(var(--ax) - 10px);border:10px solid transparent}
+#tour .tcard.below:before{top:-10px;border-top:0;border-bottom-color:var(--card)}
+#tour .tcard.above:after{bottom:-10px;border-bottom:0;border-top-color:var(--card)}
+#tour .trow{display:flex;gap:10px;align-items:flex-start}
+#tour .trow .turtle{flex:none;color:var(--ink);overflow:visible}
+#tour .ttx{flex:1;min-width:0}
+#tour h4{margin:4px 0 4px;font-size:19px;font-weight:900;line-height:1.2}
+#tour p{margin:0;font-size:15px;line-height:1.42;font-weight:600}
+#tour .tfoot{display:flex;align-items:center;gap:8px;margin-top:12px}
+#tour .tcount{font-size:12px;font-weight:900;color:var(--muted);font-variant-numeric:tabular-nums}
+#tour .tskip{font-size:14px;font-weight:800;color:var(--muted);padding:10px 4px}
+#tour .tbtn{min-height:46px;padding:0 18px;border-radius:14px;font-weight:900;font-size:16px;background:var(--me);color:#fff}
+#tour .tbtn.ghost{background:var(--sunk);color:var(--ink)}
+#tour .tbtn:focus-visible,#tour .tskip:focus-visible{outline:2px solid currentColor;outline-offset:-5px}
 #modal{position:fixed;inset:0;z-index:50;background:rgba(10,8,5,.55);display:grid;place-items:center;padding:20px}
 #modal .box{background:var(--card);border-radius:24px;padding:22px;max-width:420px;width:100%;max-height:85vh;overflow:auto;animation:rise .25s}
 @keyframes rise{from{transform:translateY(20px);opacity:0}}
@@ -366,9 +389,9 @@ canvas.fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-
 </div></nav>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="modal" class="hidden" role="dialog" aria-modal="true"><div class="box" id="modalBox"></div></div>
-<script src="config.js?v=18"></script>
+<script src="config.js?v=19"></script>
 <script src="vendor/firebase.js?v=2"></script>
-<script src="turtle.js?v=18"></script>
-<script src="app.js?v=18"></script>
+<script src="turtle.js?v=19"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>

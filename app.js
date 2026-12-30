@@ -328,6 +328,7 @@ const RULES_ROWS = p => {
 };
 function checkCracks() {
   if (S.screen !== 'main' || !S.me || !D().people[S.me]) return;
+  if (TOUR.on || LS.get('tour1') === 'due') return; // the tour explains the shell first
   const sh = shellOf(S.me), seen = new Set(LS.get('cracksSeen2', [])), p = partnerOf(S.me);
   if (!LS.get('turtleIntro2')) {
     // First time with these rules on this device: explain them once, without replaying old cracks.
@@ -481,7 +482,8 @@ let toastTimer;
 function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms); }
 const modalQueue = [];
 // Celebrations can arrive together (a habit mastered and a week missed): they wait their turn instead of replacing each other.
-function modal(html, queue = false) { if (queue && modalOpen()) { modalQueue.push(html); return; } $('#modalBox').innerHTML = html; $('#modal').classList.remove('hidden'); const f = $('#modalBox').querySelector('input,button'); f?.focus({ preventScroll: true }); }
+// While the tour runs (or is about to start), celebrations wait until it's done.
+function modal(html, queue = false) { if (TOUR.on || (queue && (modalOpen() || (S.screen === 'main' && LS.get('tour1') === 'due')))) { modalQueue.push(html); return; } $('#modalBox').innerHTML = html; $('#modal').classList.remove('hidden'); const f = $('#modalBox').querySelector('input,button'); f?.focus({ preventScroll: true }); }
 function closeModal() { $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; if (modalQueue.length) { setTimeout(() => modal(modalQueue.shift()), 150); return; } if (S.pending) render(); }
 const modalOpen = () => !$('#modal').classList.contains('hidden');
 function shake(sel) { const el = $(sel); if (!el || REDUCED) return; el.classList.remove('shake', 'flashbad'); void el.offsetWidth; el.classList.add('shake', 'flashbad'); }
@@ -593,6 +595,7 @@ function chooserHint() {
   }, 1600);
 }
 window.onNativeBack = () => {
+  if (TOUR.on) { if (TOUR.i) tourMove(-1); else tourEnd(true); return true; }
   if (modalOpen()) { closeModal(); return true; }
   if (S.screen === 'main' && S.view !== 'today') { go('today'); return true; }
   return false;
@@ -1000,7 +1003,13 @@ function render() {
   const labels = { today: L('Vandaag', 'Today'), month: L('Maand', 'Month'), progress: L('Voortgang', 'Progress'), library: L('Boeken', 'Books'), settings: L('Instellingen', 'Settings') };
   document.querySelectorAll('#nav [data-t]').forEach(sp => { sp.textContent = labels[sp.dataset.t]; });
   document.querySelectorAll('#nav [data-go]').forEach(b => { if (b.dataset.go === S.view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-  if (main && D().people[S.me]) document.documentElement.style.setProperty('--me', color(S.me));
+  if (main && D().people[S.me]) {
+    document.documentElement.style.setProperty('--me', color(S.me));
+    // First start on this device (no turtle intro seen before) or after a clean slate: the tour comes once.
+    if (LS.get('tour1') == null) LS.set('tour1', LS.get('turtleIntro') || LS.get('turtleIntro2') ? 'done' : 'due');
+    if (LS.get('tour1') === 'due' && !TOUR.on && !S.tourT) S.tourT = setTimeout(startTour, 900);
+    if (TOUR.on) tourPlace(false);
+  }
 }
 const demoBanner = () => DEMO ? `<div class="banner info"><span><b>Demo</b> ${L('met voorbeeldgegevens. Er wordt niets opgeslagen.', 'with sample data. Nothing is saved.')}</span></div>` : '';
 
@@ -1351,6 +1360,9 @@ function viewSettings() {
     <div class="row"><label class="field" style="flex:1"><span>${L('Habits tegelijk in opbouw', 'Habits in progress at once')}</span>${sel('set-sl', 'startSlots', [1, 2, 3, 4].map(v => [v, v]), r.startSlots)}</label>
     <label class="field" style="flex:1"><span>${L('Weken op rij voor vast', 'Weeks in a row to master')}</span>${sel('set-wk', 'weeks', [2, 3, 4, 5, 6, 8].map(v => [v, v]), r.weeks)}</label></div>
     <p class="small muted">${L('Deze spelregels gelden voor jullie allebei.', 'These rules apply to both of you.')}</p></section>
+  <section class="card"><h3 style="font-size:20px">${L('Uitleg', 'How it works')}</h3>
+    <p class="small muted" style="margin-top:4px">${L('De schildpad laat je in een minuutje alle onderdelen van de app zien.', 'The turtle shows you every part of the app in about a minute.')}</p>
+    <button class="btn ghost" data-act="tourStart">🐢 ${L('Rondleiding bekijken', 'Take the tour')}</button></section>
   <section class="card"><h3 style="font-size:20px">${L('Opnieuw beginnen', 'Start over')}</h3>
     <p class="small muted" style="margin-top:4px">${L('Met een schone lei beginnen: je stelt je doelen opnieuw in en begint weer bij nul.', 'Start with a clean slate: set your goals again and begin from zero.')}</p>
     <button class="btn ghost danger" data-act="resetAsk">${L('Schone lei', 'Clean slate')}</button></section>
@@ -1391,10 +1403,137 @@ function iosGuide(p) {
     <li>Want it stricter? Repeat the automation at a few later times.</li>`)}</ol></details>`;
 }
 
+/* ---------- guided tour ---------- */
+// The turtle walks a new person through the app: a dimmed screen with one part lit up at a time and a short
+// card beside it. It runs on the first start on a device and after a clean slate; Settings can replay it.
+const TOUR = { on: false, i: 0, dir: 1, steps: [] };
+function tourSteps() {
+  const me = S.me, p = partnerOf(me), r = rules(), c = `#card-${me}`, name = esc(nameOf(me));
+  const tt = (mood, plates = 13, cracks = 0) => ({ mood, plates, cracks });
+  return [
+    { view: 'today', t: tt('happy'), title: L(`Hoi ${name}! 👋`, `Hi ${name}! 👋`), next: L('Laat maar zien', 'Show me'),
+      text: L('Ik ben je schildpad. In een minuutje laat ik je zien hoe Koelkast werkt.', "I'm your turtle. In about a minute I'll show you how Koelkast works.") },
+    { view: 'today', sel: `${c} .tstrip`, t: tt('happy', 9), title: L('Dit ben ik', 'This is me'),
+      text: L('Elke habit die je haalt, wordt een plaat voor mijn schild. Met 13 platen is het vol. Haalt een habit zijn doel voor die week of maand niet meer, dan breekt er een plaat. De volgende 3 habits die je haalt, repareren hem.',
+        "Every habit you reach becomes a plate for my shell. With 13 plates it's full. If a habit can no longer reach its target for that week or month, a plate breaks. The next 3 habits you reach repair it.") },
+    { view: 'today', sel: `${c} .chead`, t: tt('proud'), title: L('Je streak', 'Your streak'),
+      text: L(`Is mijn schild vol en heel? Dan bouw je een streak: elke dag die je op tijd afrondt, geeft ${DAY_PTS} punten, plus ${HABIT_PTS} per habit. Breekt er een plaat, dan begint je streak weer bij 0. Naast je naam zie je hoe je ervoor staat.`,
+        `Is my shell full and whole? Then you build a streak: every day you finish on time gives ${DAY_PTS} points, plus ${HABIT_PTS} per habit. If a plate breaks, your streak starts again from 0. Next to your name you can see how you're doing.`) },
+    { view: 'today', sel: `${c} .habits`, t: tt('happy', 5), title: L('Je habits', 'Your habits'),
+      text: L('Gedaan? Tik de habit aan. De bolletjes rechts laten je week zien. Bij een hoeveelheid, zoals liters of push-ups, vul je in hoeveel het was.',
+        'Done it? Tap the habit. The dots on the right show your week. For an amount, like litres or push-ups, enter how much you did.') },
+    { view: 'today', sel: `${c} .metrics`, t: tt('idle', 7), title: L('Gewicht en stappen', 'Weight and steps'),
+      text: L('Gewicht is alleen om je verloop te zien en telt nergens voor. ', "Weight is only there to see your trend; it doesn't count for anything. ") +
+        (N ? L('Je stappen haalt de app uit Samsung Health.', 'The app gets your steps from Samsung Health.') : L('Je stappen vul je zelf in, bijvoorbeeld vanuit de Gezondheid-app.', 'You enter your steps yourself, for example from the Health app.')) },
+    { view: 'today', sel: `${c} [data-act="finish"], ${c} > p.muted`, t: tt('sleepy', 7), title: L('Dag afronden', 'Finish your day'),
+      text: L(`Klaar voor vandaag? Tik op Dag afronden. Dat kan tot 02:00 's nachts. Vergeet je het, dan kost dat ${euro(r.potUnfilled)} in de strafpot.`, `Done for today? Tap Finish day. You can do that until 2 am. If you forget, it costs ${euro(r.potUnfilled)} in the penalty pot.`) +
+        (N ? L(" 's Avonds krijg je een herinnering, en daarna gaat de wekker.", ' In the evening you get a reminder, and after that the alarm goes off.') : L(' Stel bij Instellingen een herinnering in, dan vergeet je het niet.', " Set up a reminder in Settings so you don't forget.")) },
+    { view: 'today', sel: '.top .iconbtn', t: tt('idle', 7), title: L('Eerdere dagen', 'Earlier days'),
+      text: L('Een dag vergeten? Met de pijltjes ga je terug en vul je hem alsnog in. Je habits tellen dan nog mee voor je week.', 'Forgot a day? Use the arrows to go back and fill it in. Your habits still count for your week.') },
+    p ? { view: 'today', sel: `#card-${p.id} .chead`, t: tt('love'), title: esc(p.name),
+      text: L(`Hier zie je live hoe ${esc(p.name)} ervoor staat. Onderaan de kaart stuur je een high five. Heeft ${esc(p.name)} een gebroken plaat, dan helpt jouw high five met repareren.`, `Here you see live how ${esc(p.name)} is doing. At the bottom of the card you can send a high five. If ${esc(p.name)} has a broken plate, your high five helps repair it.`) }
+      : { view: 'today', sel: '.grid2 > section.card:not(.person)', t: tt('love'), title: L('Samen', 'Together'),
+        text: L('Nodig je partner uit, dan zien jullie hier live elkaars dag en kunnen jullie elkaar een high five sturen.', "Invite your partner and you'll see each other's day here, live, and can send each other high fives.") },
+    { view: 'month', sel: '#nav [data-go="month"]', t: tt('read'), title: L('Maand', 'Month'),
+      text: L('Jullie koelkastlijst: de hele maand van jullie allebei naast elkaar, met vinkjes, gewicht en stappen.', 'Your fridge sheet: the whole month for both of you side by side, with ticks, weight and steps.') },
+    { view: 'progress', sel: '#nav [data-go="progress"]', t: tt('proud'), title: L('Voortgang', 'Progress'),
+      text: (ambitious(me) ? L('Hier zie je per habit hoeveel weken op rij je hem haalt.', 'Here you see how many weeks in a row you keep up each habit.')
+        : L(`Haal je een habit ${r.weeks} weken op rij, dan zit hij vast en mag er een nieuwe habit bij. Hier zie je hoe ver je bent.`, `Keep a habit up ${r.weeks} weeks in a row and it's mastered, and you can add a new one. Here you see how far along you are.`)) +
+        L(' Ook je mijlpalen en de strafpot staan hier. Wie aan het eind van de maand het meest in de pot heeft, trakteert.', ' Your milestones and the penalty pot are here too. Whoever has the most in the pot at the end of the month treats the other.') },
+    { view: 'library', sel: '#nav [data-go="library"]', t: tt('read'), title: L('Boeken', 'Books'),
+      text: L('Je boekenplank, met een kaft en een notitie per boek. Op de leeslijst bewaar je boekentips die je onderweg hoort.', 'Your bookshelf, with a cover and a note for each book. On the reading list you keep book tips you hear along the way.') },
+    { view: 'settings', sel: '#nav [data-go="settings"]', t: tt('idle'), title: L('Instellingen', 'Settings'),
+      text: N ? L('Hier voeg je habits toe of pas je ze aan, stel je de herinnering en wekker in en kun je met een schone lei beginnen. Deze rondleiding vind je hier ook terug.', 'Here you add or change habits, set the reminder and alarm, and can start with a clean slate. You can find this tour here again too.')
+        : L('Hier voeg je habits toe of pas je ze aan en kun je met een schone lei beginnen. Stel hier ook je herinnering in: op een iPhone gaat dat met de app Opdrachten. Deze rondleiding vind je hier ook terug.', 'Here you add or change habits and can start with a clean slate. Set up your reminder here too: on an iPhone that works with the Shortcuts app. You can find this tour here again too.') },
+    { view: 'today', t: tt('party'), title: L('Klaar! 🎉', 'All set! 🎉'), next: L('Aan de slag', "Let's go"),
+      text: L('Begin met je habits van vandaag. Ik duim voor je!', "Start with today's habits. I'm rooting for you!") }
+  ];
+}
+function startTour() {
+  clearTimeout(S.tourT); S.tourT = null;
+  if (S.screen !== 'main' || !S.me || !D()?.people[S.me] || TOUR.on) return;
+  if (modalOpen()) { S.tourT = setTimeout(startTour, 1500); return; }
+  Object.assign(TOUR, { on: true, i: 0, dir: 1, steps: tourSteps() });
+  LS.set('turtleIntro', 1); LS.set('turtleIntro2', 1); // the tour covers the turtle's intro
+  $('#tour')?.remove();
+  const el = document.createElement('div'); el.id = 'tour';
+  el.innerHTML = '<div class="tblock"></div><div class="thole none"></div><div class="tcard" role="dialog" aria-modal="true" aria-labelledby="tourT"><div class="tin"></div></div>';
+  document.body.appendChild(el);
+  tourShow();
+}
+const tourEls = st => st.sel ? [...document.querySelectorAll(st.sel)].filter(e => e.getClientRects().length) : [];
+function tourShow() {
+  const n = TOUR.steps.length, st = TOUR.steps[TOUR.i];
+  if (S.view !== st.view || (st.view === 'today' && S.date !== today())) go(st.view);
+  // A part that isn't on screen right now (say, no button because the day is already finished) is skipped.
+  if (st.sel && !tourEls(st).length && TOUR.i > 0 && TOUR.i < n - 1) { TOUR.i += TOUR.dir; tourShow(); return; }
+  const last = TOUR.i === n - 1;
+  $('#tour .tin').innerHTML = `<div class="trow">${Turtle.svg({ ...st.t, color: color(S.me), size: 64, label: '' })}<div class="ttx"><h4 id="tourT">${st.title}</h4><p>${st.text}</p></div></div>
+    <div class="tfoot">${TOUR.i && !last ? `<span class="tcount">${TOUR.i}/${n - 2}</span>` : ''}${last ? '' : `<button class="tskip" data-act="tourSkip">${L('Overslaan', 'Skip')}</button>`}<span style="flex:1"></span>
+      ${TOUR.i ? `<button class="tbtn ghost" data-act="tourBack">${L('Terug', 'Back')}</button>` : ''}<button class="tbtn" data-act="tourNext">${st.next || L('Volgende', 'Next')}</button></div>`;
+  tourPlace(true);
+  $('#tour [data-act="tourNext"]')?.focus({ preventScroll: true });
+}
+function tourPlace(scroll) {
+  const box = $('#tour'); if (!TOUR.on || !box) return;
+  const st = TOUR.steps[TOUR.i], hole = box.querySelector('.thole'), card = box.querySelector('.tcard'), tin = box.querySelector('.tin');
+  const vw = innerWidth, vh = innerHeight, nav = $('#nav');
+  const bottom = nav && !nav.classList.contains('hidden') ? nav.getBoundingClientRect().top : vh;
+  const cw = Math.min(380, vw - 24); card.style.width = cw + 'px'; tin.style.maxHeight = '';
+  const ch = card.offsetHeight;
+  const rectOf = els => { const rs = els.map(e => e.getBoundingClientRect()); const l = Math.min(...rs.map(x => x.left)), t = Math.min(...rs.map(x => x.top)); return { l, t, w: Math.max(...rs.map(x => x.right)) - l, h: Math.max(...rs.map(x => x.bottom)) - t }; };
+  let els = tourEls(st);
+  card.classList.remove('below', 'above');
+  if (!els.length) {
+    hole.className = 'thole none'; Object.assign(hole.style, { left: vw / 2 + 'px', top: vh / 2 + 'px', width: '0px', height: '0px' });
+    Object.assign(card.style, { left: (vw - cw) / 2 + 'px', top: Math.max(16, (vh - ch) / 2) + 'px' }); return;
+  }
+  const fixed = els.some(e => e.closest('#nav'));
+  let r = rectOf(els);
+  if (scroll && !fixed) {
+    // Bring the part and its card into view together: the part on top, the card right under it.
+    const avail = bottom - 24, block = r.h + 12 + 16 + ch;
+    const want = block <= avail ? 12 + (avail - block) / 2 + 6 : 22;
+    window.scrollBy({ top: r.t - want, behavior: 'instant' });
+    r = rectOf(els = tourEls(st));
+  }
+  const hx = r.l - 6, hy = r.t - 6, hw = r.w + 12, hh = r.h + 12;
+  hole.className = 'thole'; Object.assign(hole.style, { left: hx + 'px', top: hy + 'px', width: hw + 'px', height: hh + 'px' });
+  const below = bottom - 10 - (hy + hh + 14), above = hy - 14 - 10;
+  let top, side = '';
+  if (below >= ch) { top = hy + hh + 14; side = 'below'; }
+  else if (above >= ch) { top = hy - 14 - ch; side = 'above'; }
+  else if (fixed) { tin.style.maxHeight = Math.max(160, above - 28) + 'px'; top = Math.max(10, hy - 14 - card.offsetHeight); side = 'above'; }
+  else { if (ch > bottom - 20) tin.style.maxHeight = (bottom - 48) + 'px'; top = Math.max(10, bottom - 10 - card.offsetHeight); }
+  const left = Math.max(12, Math.min(vw - cw - 12, r.l + r.w / 2 - cw / 2));
+  if (side) card.classList.add(side);
+  card.style.setProperty('--ax', Math.max(22, Math.min(cw - 22, r.l + r.w / 2 - left)) + 'px');
+  Object.assign(card.style, { left: left + 'px', top: top + 'px' });
+}
+function tourMove(d) {
+  if (!TOUR.on) return;
+  TOUR.dir = d; TOUR.i = Math.max(0, TOUR.i + d);
+  if (TOUR.i >= TOUR.steps.length) { tourEnd(false); return; }
+  tourShow();
+}
+function tourEnd(skipped) {
+  if (!TOUR.on) return;
+  TOUR.on = false; LS.set('tour1', 'done'); $('#tour')?.remove();
+  if (S.view !== 'today' || S.date !== today()) go('today'); else window.scrollTo(0, 0);
+  if (skipped) toast(L('Je vindt de rondleiding terug bij Instellingen.', 'You can find the tour again in Settings.'), 3200);
+  else { Sound.play('perfect'); buzz(30); confetti([color(S.me), '#F5C243', '#16A766'], 90); }
+  if (modalQueue.length) setTimeout(() => { if (!modalOpen() && modalQueue.length) modal(modalQueue.shift()); }, 500);
+  setTimeout(checkCracks, 700);
+}
+let tourRAF = 0;
+const tourReflow = () => { if (!TOUR.on || tourRAF) return; tourRAF = requestAnimationFrame(() => { tourRAF = 0; tourPlace(false); }); };
+addEventListener('resize', tourReflow); addEventListener('scroll', tourReflow, { passive: true });
+
 /* ---------- actions ---------- */
 function go(view) { S.view = view; if (view === 'today') { S.date = today(); S.followToday = true; } render(); window.scrollTo(0, 0); }
 const ACT = {
   close: () => closeModal(),
+  tourNext: () => tourMove(1), tourBack: () => tourMove(-1), tourSkip: () => tourEnd(true), tourStart: () => startTour(),
   lang: el => { S.ob.name = $('#ob-name')?.value || S.ob.name; setLang(el.dataset.l); },
   obBack: () => { S.screen = 'welcome'; S.ob = {}; render(); },
   obCreate: () => { S.ob = {}; S.screen = 'create'; render(); },
@@ -1498,7 +1637,7 @@ const ACT = {
     catch (e) { el.disabled = false; S.resetSure = false; el.textContent = L('Wis alles en begin opnieuw', 'Erase everything and start over'); toast(L('Wissen mislukt: ', 'Could not erase: ') + (e.code || e.message)); return; }
     list.forEach(([col, id]) => { if (d[col]) delete d[col][id]; }); DV++;
     put([S.code, 'people', me], { since: Date.now(), lastDate: null, epoch: (d.people[me]?.epoch || 0) + 1 });
-    LS.set('cracksSeen2', []); S.tPrev = {}; S.tAnim = {};
+    LS.set('cracksSeen2', []); LS.set('tour1', 'due'); S.tPrev = {}; S.tAnim = {};
     closeModal();
     S.ob = { reset: true, amb: ambitious(me), sel: [] }; S.screen = 'pick'; window.scrollTo(0, 0); render();
   },
@@ -1750,6 +1889,7 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => { if (e.target.id === 'bk-note') bkCount(); });
 document.addEventListener('change', e => { const el = e.target.closest('[data-chg]'); if (el && CHG[el.dataset.chg]) CHG[el.dataset.chg](el); });
 document.addEventListener('keydown', e => {
+  if (TOUR.on) { if (e.key === 'Escape') tourEnd(true); else if (e.key === 'ArrowRight') tourMove(1); else if (e.key === 'ArrowLeft') tourMove(-1); return; }
   if (e.key === 'Escape' && modalOpen()) closeModal();
   if (e.key === 'Enter' && e.target.matches('input[data-chg]')) e.target.blur();
   if (e.key === 'Enter' && e.target.id === 'want-new') { e.preventDefault(); addWant(); }

@@ -209,6 +209,7 @@ function xpOf(pid) {
 // you fill in on time adds to your streak score: points for the day, plus a few for each habit that day.
 // A broken plate sets the streak back to 0; your best score stays.
 const SHELL = 13, REPAIR = 3, DAY_PTS = 10, HABIT_PTS = 2;
+const TNAME = 'Milo'; // the turtle: every step is a milestone (mijlpaal)
 let DV = 0; const MEMO = new Map();
 const memo = (key, fn) => { const k = `${key}|${DV}|${today()}|${new Date().getHours()}`; if (MEMO.has(k)) return MEMO.get(k); if (MEMO.size > 60) MEMO.clear(); const v = fn(); MEMO.set(k, v); return v; };
 const closed = d => Date.now() > parse(d).getTime() + 26 * 3600e3;   // the day is over (filling in counts until 02:00 the next night)
@@ -310,7 +311,7 @@ function turtleStrip(pid, mine, opts = {}) {
   }
   S.tPrev[pid] = { plates: sh.plates, left: sh.left, score: sh.score };
   const an = S.tAnim[pid] && S.tAnim[pid].until > now ? S.tAnim[pid] : null;
-  const svg = Turtle.svg({ mood, plates: sh.plates, cracks: sh.cracks, repair: sh.repair, color: color(pid), size: opts.size || (mine ? 96 : 76), pop: an?.pop ?? -1, cls: an?.cls || '', label: L('Schildpad', 'Turtle') });
+  const svg = Turtle.svg({ mood, plates: sh.plates, cracks: sh.cracks, repair: sh.repair, color: color(pid), size: opts.size || (mine ? 96 : 76), pop: an?.pop ?? -1, cls: an?.cls || '', label: TNAME });
   const say = opts.progress ? (sh.intact ? L(`Schild vol en heel · record ${sh.best} punten`, `Shell full and whole · best ${sh.best} points`) : L(`Schild ${sh.plates}/${SHELL}${sh.best ? ` · record ${sh.best} punten` : ''}`, `Shell ${sh.plates}/${SHELL}${sh.best ? ` · best ${sh.best} points` : ''}`)) : turtleSay(pid, mood, sh, mine);
   const bar = (label, pct, cls = '') => `<div class="tprog${cls}"><span>${label}</span><div class="bar"><i style="width:${Math.max(0, Math.min(100, Math.round(pct)))}%"></i></div></div>`;
   const prog = sh.cracks ? bar(`🩹 ${L('Reparatie', 'Repair')} ${sh.repair}/${REPAIR}${sh.cracks > 1 ? ` · ${plural(sh.cracks, 'barst', 'barsten', 'crack', 'cracks')}` : ''}`, sh.repair / REPAIR * 100, ' fix')
@@ -335,7 +336,7 @@ function checkCracks() {
     const had = LS.get('turtleIntro'); LS.set('turtleIntro2', 1); LS.set('turtleIntro', 1);
     sh.crackEvents.forEach(c => seen.add(c.key)); LS.set('cracksSeen2', [...seen].slice(-300));
     modal(`<div class="tbig">${Turtle.svg({ mood: sh.cracks ? 'grumpy' : sh.intact ? 'proud' : 'happy', ...shellArgs(S.me), size: 150 })}</div>
-      <h3 style="text-align:center;margin-top:4px">${had ? L('Nieuw: je schild en je streak', 'New: your shell and your streak') : L('Maak kennis met je schildpad', 'Meet your turtle')}</h3>
+      <h3 style="text-align:center;margin-top:4px">${had ? L('Nieuw: je schild en je streak', 'New: your shell and your streak') : L(`Maak kennis met ${TNAME}`, `Meet ${TNAME}`)}</h3>
       <div class="list">${RULES_ROWS(p)}</div>
       <p style="text-align:center;font-weight:800;margin-top:14px">${sh.cracks ? L(`Nu: ${sh.plates} platen, ${plural(sh.cracks, 'barst', 'barsten', 'crack', 'cracks')} om te repareren.`, `Now: ${sh.plates} plates, ${plural(sh.cracks, 'crack', 'cracks', 'crack', 'cracks')} to repair.`) : sh.intact ? L(`Je schild is vol en heel. Streak: ${sh.streak} ${sh.streak === 1 ? 'dag' : 'dagen'}, ${sh.score} punten.`, `Your shell is full and whole. Streak: ${sh.streak} ${sh.streak === 1 ? 'day' : 'days'}, ${sh.score} points.`) : L(`Nu: ${sh.plates} van de ${SHELL} platen.`, `Now: ${sh.plates} of ${SHELL} plates.`)}</p>
       <button class="btn good" data-act="close">${L('Leuk, kom op!', "Let's go!")}</button>`, true);
@@ -530,6 +531,7 @@ function afterData() {
   checkMastery();
   checkCheers();
   clearTimeout(S.crackT); S.crackT = setTimeout(checkCracks, 900);
+  clearTimeout(S.seedT); S.seedT = setTimeout(seedStarterBook, 1500);
   if (!S.checkedFails) { S.checkedFails = true; setTimeout(checkFails, 600); }
   if (N) {
     if (!synced) { synced = true; syncNative(); requestSteps(today()); }
@@ -863,9 +865,26 @@ function coverArt(b) {
   return `<span class="ph" style="background:linear-gradient(160deg,${c1},${c2})"><b>${esc(b.title)}</b>${b.author ? `<small>${esc(b.author)}</small>` : ''}</span>`;
 }
 const notePars = t => String(t || '').trim().split(/\n\s*\n/).map(p => `<p>${esc(p.trim()).replace(/\n/g, '<br>')}</p>`).join('');
+// Someone with no books at all gets one to start with on their reading list: the book this app grew out of.
+// Once per person (a flag on their profile), so deleting it doesn't bring it back; a clean slate that empties both lists resets it.
+async function seedStarterBook() {
+  const me = S.me, p = D()?.people[me];
+  if (S.screen !== 'main' || !p || p.starterBook || S.seedingBook || booksOf(me).length || wantsOf(me).length) return;
+  S.seedingBook = true;
+  put([S.code, 'people', me], { starterBook: Date.now() });
+  let cover = '';
+  try {
+    const r = await fetch('starter-atomic-habits.jpg');
+    if (r.ok) { const blob = await r.blob(); cover = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(blob); }); }
+  } catch { }
+  put([S.code, 'books', `starter_${me}`], { pid: me, status: 'want', title: 'Atomic Habits', author: 'James Clear', tipFrom: TNAME,
+    why: L('Over hoe kleine gewoontes optellen tot grote resultaten. Past precies bij wat jullie hier doen.', 'About how small habits add up to big results. A perfect fit for what you two are doing here.'),
+    link: '', cover: coverOk(cover) ? cover : '', deleted: false, created: Date.now(), updated: Date.now() });
+  S.seedingBook = false;
+}
 function viewLibrary() {
   const ppl = people(); if (!S.libP || !D().people[S.libP]) S.libP = S.me;
-  const pid = S.libP, mine = pid === S.me, books = booksOf(pid), wants = wantsOf(pid), tab = S.libTab === 'want' ? 'want' : 'read';
+  const pid = S.libP, mine = pid === S.me, books = booksOf(pid), wants = wantsOf(pid), tab = S.libTab === 'want' || (!S.libTab && !books.length) ? 'want' : 'read'; // nothing read yet: start on the reading list
   const tabs = `<div class="tabs2" role="group"><button data-act="libTab" data-t="read" aria-pressed="${tab === 'read'}">📚 ${L('Gelezen', 'Read')}<b>${books.length}</b></button><button data-act="libTab" data-t="want" aria-pressed="${tab === 'want'}">🔖 ${L('Leeslijst', 'Reading list')}<b>${wants.length}</b></button></div>`;
   const seg = ppl.length > 1 ? `<div class="seg" role="group">${ppl.map(x => `<button data-act="libP" data-p="${x.id}" aria-pressed="${x.id === pid}" style="--pc:${x.color}">${esc(x.id === S.me ? L('Mijn boeken', 'My books') : x.name)}</button>`).join('')}</div>` : '';
   const years = {}; books.forEach(b => (years[(b.date || '').slice(0, 4) || '–'] = years[(b.date || '').slice(0, 4) || '–'] || []).push(b));
@@ -1058,7 +1077,7 @@ function viewPick() {
   const ob = S.ob; ob.sel = ob.sel || []; const max = rules().startSlots, wk = rules().weeks, amb = !!ob.amb;
   return `<div class="welcome" style="--pc:${color(S.me)}"><h1 style="font-size:32px">${L('Kies je eerste habits', 'Choose your first habits')}</h1>
     <p>${amb ? L('Kies er zoveel als je wilt.', 'Choose as many as you like.') : L(`Begin met ${max}. Haal je een habit ${wk} weken op rij, dan mag er een nieuwe bij.`, `Start with ${max}. Keep a habit up ${wk} weeks in a row and you can add a new one.`)}</p>
-    <div class="tstrip" style="margin:4px 0 12px">${Turtle.svg({ mood: 'happy', plates: Math.min(ob.sel.length, 12), color: color(S.me), size: 84 })}<div class="bubble"><p>${L('Elke habit die je haalt, wordt een plaat voor mijn schild!', 'Every habit you reach becomes a plate for my shell!')}</p></div></div>
+    <div class="tstrip" style="margin:4px 0 12px">${Turtle.svg({ mood: 'happy', plates: Math.min(ob.sel.length, 12), color: color(S.me), size: 84 })}<div class="bubble"><p>${L(`Hoi, ik ben ${TNAME}! Elke habit die je haalt, wordt een plaat voor mijn schild.`, `Hi, I'm ${TNAME}! Every habit you reach becomes a plate for my shell.`)}</p></div></div>
     <label class="toggle"><span class="t">${L('Ambitieuze modus', 'Ambitious mode')}<small>${L('Zelf bepalen hoeveel habits je tegelijk opbouwt', 'Decide yourself how many habits you build at once')}</small></span><input type="checkbox" id="ob-amb" data-chg="obAmb" ${amb ? 'checked' : ''}></label>
     <div class="sugg">${SUGGEST.map((s, i) => `<button data-act="obSugg" data-i="${i}" aria-pressed="${ob.sel.includes(i)}">${esc(sLabel(s))}</button>`).join('')}</div>
     <label class="field"><span>${L('Of typ je eigen habit', 'Or type your own habit')}</span><input class="inp" id="ob-own" maxlength="40" placeholder="${L('Bijvoorbeeld: 20 minuten wandelen', 'For example: walk for 20 minutes')}"></label>
@@ -1361,7 +1380,7 @@ function viewSettings() {
     <label class="field" style="flex:1"><span>${L('Weken op rij voor vast', 'Weeks in a row to master')}</span>${sel('set-wk', 'weeks', [2, 3, 4, 5, 6, 8].map(v => [v, v]), r.weeks)}</label></div>
     <p class="small muted">${L('Deze spelregels gelden voor jullie allebei.', 'These rules apply to both of you.')}</p></section>
   <section class="card"><h3 style="font-size:20px">${L('Uitleg', 'How it works')}</h3>
-    <p class="small muted" style="margin-top:4px">${L('De schildpad laat je in een minuutje alle onderdelen van de app zien.', 'The turtle shows you every part of the app in about a minute.')}</p>
+    <p class="small muted" style="margin-top:4px">${L(`${TNAME} de schildpad laat je in een minuutje alle onderdelen van de app zien.`, `${TNAME} the turtle shows you every part of the app in about a minute.`)}</p>
     <button class="btn ghost" data-act="tourStart">🐢 ${L('Rondleiding bekijken', 'Take the tour')}</button></section>
   <section class="card"><h3 style="font-size:20px">${L('Opnieuw beginnen', 'Start over')}</h3>
     <p class="small muted" style="margin-top:4px">${L('Met een schone lei beginnen: je stelt je doelen opnieuw in en begint weer bij nul.', 'Start with a clean slate: set your goals again and begin from zero.')}</p>
@@ -1412,8 +1431,8 @@ function tourSteps() {
   const tt = (mood, plates = 13, cracks = 0) => ({ mood, plates, cracks });
   return [
     { view: 'today', t: tt('happy'), title: L(`Hoi ${name}! 👋`, `Hi ${name}! 👋`), next: L('Laat maar zien', 'Show me'),
-      text: L('Ik ben je schildpad. In een minuutje laat ik je zien hoe Koelkast werkt.', "I'm your turtle. In about a minute I'll show you how Koelkast works.") },
-    { view: 'today', sel: `${c} .tstrip`, t: tt('happy', 9), title: L('Dit ben ik', 'This is me'),
+      text: L(`Ik ben ${TNAME}, je schildpad. Elke stap die je zet, is voor mij een mijlpaal. In een minuutje laat ik je zien hoe Koelkast werkt.`, `I'm ${TNAME}, your turtle. Every step you take is a milestone to me. In about a minute I'll show you how Koelkast works.`) },
+    { view: 'today', sel: `${c} .tstrip`, t: tt('happy', 9), title: L(`Dit ben ik: ${TNAME}`, `This is me: ${TNAME}`),
       text: L('Elke habit die je haalt, wordt een plaat voor mijn schild. Met 13 platen is het vol. Haalt een habit zijn doel voor die week of maand niet meer, dan breekt er een plaat. De volgende 3 habits die je haalt, repareren hem.',
         "Every habit you reach becomes a plate for my shell. With 13 plates it's full. If a habit can no longer reach its target for that week or month, a plate breaks. The next 3 habits you reach repair it.") },
     { view: 'today', sel: `${c} .chead`, t: tt('proud'), title: L('Je streak', 'Your streak'),
@@ -1638,7 +1657,8 @@ const ACT = {
     try { await S.store.delMany(S.code, list); }
     catch (e) { el.disabled = false; S.resetSure = false; el.textContent = L('Wis alles en begin opnieuw', 'Erase everything and start over'); toast(L('Wissen mislukt: ', 'Could not erase: ') + (e.code || e.message)); return; }
     list.forEach(([col, id]) => { if (d[col]) delete d[col][id]; }); DV++;
-    put([S.code, 'people', me], { since: Date.now(), lastDate: null, epoch: (d.people[me]?.epoch || 0) + 1 });
+    const emptyShelf = (books || wants) && !booksOf(me).length && !wantsOf(me).length;
+    put([S.code, 'people', me], { since: Date.now(), lastDate: null, epoch: (d.people[me]?.epoch || 0) + 1, ...(emptyShelf ? { starterBook: null } : {}) });
     LS.set('cracksSeen2', []); LS.set('tour1', 'due'); S.tPrev = {}; S.tAnim = {};
     closeModal();
     S.ob = { reset: true, amb: ambitious(me), sel: [] }; S.screen = 'pick'; window.scrollTo(0, 0); render();

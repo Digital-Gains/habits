@@ -346,6 +346,17 @@ h2.sec{font-size:22px;margin:22px 0 10px}
 /* overlays */
 #toast{position:fixed;left:50%;bottom:calc(96px + var(--safe-b));transform:translateX(-50%) translateY(20px);opacity:0;transition:all .3s;background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:16px;font-weight:800;z-index:60;max-width:calc(100% - 32px);text-align:center;pointer-events:none}
 #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+.plate1{display:flex;justify-content:center;margin:-6px 0 0}
+.plate1 svg{width:176px;height:176px;overflow:visible}
+.plate1 .pl{transform-box:view-box;transform-origin:110px 110px;animation:platePop .8s cubic-bezier(.2,1.5,.4,1) both}
+.plate1 .rays{transform-box:view-box;transform-origin:110px 110px;animation:raySpin 14s linear infinite,fadeIn .5s .35s both}
+.plate1 .sp{animation:fadeIn .4s .6s both,twinkle 1.8s 1s ease-in-out infinite}
+@keyframes platePop{0%{transform:scale(.2) rotate(-50deg);opacity:0}100%{transform:none;opacity:1}}
+@keyframes raySpin{to{transform:rotate(360deg)}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes twinkle{50%{opacity:.35}}
+.btn.addfirst{margin:2px 0 0;display:flex;align-items:center;justify-content:center;gap:8px}
+.btn.addfirst svg{width:22px;height:22px}
 #tour{position:fixed;inset:0;z-index:55}
 #tour .tblock{position:absolute;inset:0;touch-action:none}
 #tour .thole{position:fixed;border-radius:18px;pointer-events:none;box-shadow:0 0 0 200vmax rgba(8,16,24,.66),0 0 0 3px rgba(255,255,255,.92),0 0 22px 4px rgba(255,255,255,.35);transition:left .32s ease,top .32s ease,width .32s ease,height .32s ease}
@@ -392,6 +403,6 @@ canvas.fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-
 <script src="config.js?v=19"></script>
 <script src="vendor/firebase.js?v=2"></script>
 <script src="turtle.js?v=19"></script>
-<script src="app.js?v=21"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>

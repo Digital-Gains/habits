@@ -1,5 +1,5 @@
 // Network first, so a new version shows up at once; the cache is only for opening the app without internet.
-const CACHE = 'koelkast-v19';
+const CACHE = 'koelkast-v20';
 const FILES = ['./', 'index.html', 'app.js', 'turtle.js', 'config.js', 'vendor/firebase.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {

@@ -1613,13 +1613,14 @@ const ACT = {
   },
   resetAsk: () => {
     S.resetSure = false;
-    const p = partnerOf(S.me), nb = booksOf(S.me).length;
+    const p = partnerOf(S.me), nb = booksOf(S.me).length, nw = wantsOf(S.me).length;
     const li = t => `<li>${t}</li>`;
     modal(`<div class="tbig">${Turtle.svg({ mood: 'idle', plates: 0, color: color(S.me), size: 130 })}</div>
       <h3 style="text-align:center;margin-top:4px">${L('Met een schone lei beginnen?', 'Start with a clean slate?')}</h3>
       <p>${L('Dit wordt gewist, alleen van jou:', 'This gets erased, only yours:')}</p>
       <ul class="rlist">${li(L('je habits en doelen', 'your habits and goals'))}${li(L('alle vinkjes, gewicht en stappen', 'all ticks, weight and steps'))}${li(L('je reeksen, schilden, mijlpalen en strafpot', 'your streaks, shells, milestones and penalty pot'))}</ul>
-      ${nb ? `<label class="toggle" style="margin-top:10px"><span class="t">${L(`Ook mijn ${nb} ${nb === 1 ? 'boek' : 'boeken'} wissen`, `Also erase my ${nb} ${nb === 1 ? 'book' : 'books'}`)}<small>${L('Anders blijft je bibliotheek staan', 'Otherwise your library stays')}</small></span><input type="checkbox" id="reset-books"></label>` : ''}
+      ${nb ? `<label class="toggle" style="margin-top:10px"><span class="t">${L(`Ook mijn gelezen boeken wissen (${nb})`, `Also erase my read books (${nb})`)}<small>${L('Anders blijft je boekenplank staan', 'Otherwise your bookshelf stays')}</small></span><input type="checkbox" id="reset-books"></label>` : ''}
+      ${nw ? `<label class="toggle" style="margin-top:10px"><span class="t">${L(`Ook mijn leeslijst wissen (${nw})`, `Also erase my reading list (${nw})`)}<small>${L('Anders blijft je leeslijst staan', 'Otherwise your reading list stays')}</small></span><input type="checkbox" id="reset-wants"></label>` : ''}
       <p class="small muted" style="margin-top:10px">${p ? L(`${esc(p.name)} houdt alles; jullie blijven gekoppeld. Je instellingen, zoals herinneringen, blijven ook staan.`, `${esc(p.name)} keeps everything; you stay linked. Your settings, like reminders, stay too.`) : L('Je instellingen, zoals herinneringen, blijven staan.', 'Your settings, like reminders, stay.')} ${L('Dit kun je niet ongedaan maken.', "This can't be undone.")}</p>
       <button class="btn danger-solid" data-act="resetGo">${L('Wis alles en begin opnieuw', 'Erase everything and start over')}</button>
       <button class="btn ghost" data-act="close">${L('Annuleren', 'Cancel')}</button>`);
@@ -1627,11 +1628,12 @@ const ACT = {
   resetGo: async el => {
     if (!S.resetSure) { S.resetSure = true; el.textContent = L('Zeker weten? Tik nog een keer', 'Sure? Tap again'); return; }
     el.disabled = true; el.textContent = L('Bezig met wissen…', 'Erasing…');
-    const me = S.me, d = D(), books = !!$('#reset-books')?.checked;
+    const me = S.me, d = D(), books = !!$('#reset-books')?.checked, wants = !!$('#reset-wants')?.checked;
     const list = [
       ...Object.values(d.habits).filter(h => h.pid === me).map(h => ['habits', h.id]),
       ...Object.entries(d.days).filter(([, v]) => v.pid === me).map(([k]) => ['days', k]),
-      ...(books ? Object.values(d.books || {}).filter(b => b.pid === me).map(b => ['books', b.id]) : [])
+      // read books and the reading list are separate choices; neither is erased unless ticked
+      ...Object.values(d.books || {}).filter(b => b.pid === me && (b.status === 'want' ? wants : books)).map(b => ['books', b.id])
     ];
     try { await S.store.delMany(S.code, list); }
     catch (e) { el.disabled = false; S.resetSure = false; el.textContent = L('Wis alles en begin opnieuw', 'Erase everything and start over'); toast(L('Wissen mislukt: ', 'Could not erase: ') + (e.code || e.message)); return; }

@@ -73,6 +73,7 @@ const I = {
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   hand: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V4a1.5 1.5 0 0 1 3 0v7m0-5.5a1.5 1.5 0 0 1 3 0V12m0-4.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.6a6 6 0 0 1-4.6-2.2L4.6 15.6a1.6 1.6 0 0 1 2.3-2.2L8 14.5"/></svg>',
   share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>',
+  camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
   edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/></svg>'
 };
 const FRIDGE = `<svg class="fridge" viewBox="0 0 240 300" aria-hidden="true">
@@ -517,7 +518,7 @@ const modalQueue = [];
 // Celebrations can arrive together (a habit mastered and a week missed): they wait their turn instead of replacing each other.
 // While the tour runs (or is about to start), celebrations wait until it's done.
 function modal(html, queue = false) { if (TOUR.on || (queue && (modalOpen() || (S.screen === 'main' && LS.get('tour1') === 'due')))) { modalQueue.push(html); return; } $('#modalBox').innerHTML = html; $('#modal').classList.remove('hidden'); const f = $('#modalBox').querySelector('input,button'); f?.focus({ preventScroll: true }); }
-function closeModal() { $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; if (modalQueue.length) { setTimeout(() => modal(modalQueue.shift()), 150); return; } if (S.pending) render(); }
+function closeModal() { S.scanT = (S.scanT || 0) + 1; $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; if (modalQueue.length) { setTimeout(() => modal(modalQueue.shift()), 150); return; } if (S.pending) render(); }
 const modalOpen = () => !$('#modal').classList.contains('hidden');
 function shake(sel) { const el = $(sel); if (!el || REDUCED) return; el.classList.remove('shake', 'flashbad'); void el.offsetWidth; el.classList.add('shake', 'flashbad'); }
 
@@ -563,7 +564,7 @@ function afterData() {
   checkMastery();
   checkCheers();
   clearTimeout(S.crackT); S.crackT = setTimeout(checkCracks, 900);
-  clearTimeout(S.seedT); S.seedT = setTimeout(seedStarterBook, 1500);
+  clearTimeout(S.seedT); S.seedT = setTimeout(() => { seedStarterBook(); purgeTrash(); }, 1500);
   if (!S.checkedFails) { S.checkedFails = true; setTimeout(checkFails, 600); }
   if (N) {
     if (!synced) { synced = true; syncNative(); requestSteps(today()); }
@@ -927,12 +928,35 @@ function viewLibrary() {
   const empty = `<section class="card" style="--pc:${who.color}"><div class="tstrip">${Turtle.svg({ mood: 'read', ...shellArgs(pid), size: 96 })}<div class="bubble"><p>${mine ? L('Nog geen boeken op je plank. Heb je een boek uitgelezen? Zet het hier neer, met een foto van de voorkant en wat je ervan vond.', "No books on your shelf yet. Finished one? Put it here, with a photo of the cover and what you thought of it.") : L(`${who.name} heeft nog geen boeken op de plank.`, `${who.name} has no books on the shelf yet.`)}</p></div></div></section>`;
   return `<div class="top"><div class="grow"><h1>${L('Bibliotheek', 'Library')}</h1><div class="muted small">${books.length ? plural(books.length, 'boek gelezen', 'boeken gelezen', 'book read', 'books read') : L('Je gelezen boeken, met je notities', 'The books you read, with your notes')}</div></div></div>${demoBanner()}
     ${seg}${tabs}${tab === 'want' ? wantList(pid, mine, wants) : `${mine ? `<button class="btn good" data-act="bookNew" style="margin:0 0 6px">${I.plus} ${L('Boek toevoegen', 'Add a book')}</button>` : ''}
-    ${books.length ? shelves : empty}`}`;
+    ${books.length ? shelves : empty}`}
+    ${mine && trashOf(pid).length ? `<button class="linkbtn trashlink" data-act="trashOpen">🗑 ${L('Onlangs verwijderd', 'Recently deleted')} (${trashOf(pid).length})</button>` : ''}`;
+}
+const TRASH_DAYS = 30;
+// Milo's starter book goes away quietly once the same book is on the list another way (restored, or added yourself).
+function dropStarterIfDup() {
+  const st = D().books?.[`starter_${S.me}`]; if (!st || st.deleted) return;
+  const n = normW(st.title).join(' ');
+  if (Object.values(D().books).some(b => b.id !== st.id && b.pid === S.me && !b.deleted && b.title && normW(b.title).join(' ') === n)) put([S.code, 'books', st.id], { deleted: true, updated: Date.now() });
+}
+const trashOf = pid => Object.values(D().books || {}).filter(b => b.pid === pid && typeof b.deleted === 'number' && b.title && Date.now() - b.deleted < TRASH_DAYS * 864e5).sort((a, b) => b.deleted - a.deleted);
+function openTrash() {
+  const list = trashOf(S.me);
+  if (!list.length) { closeModal(); return; }
+  modal(`<h3>${L('Onlangs verwijderd', 'Recently deleted')}</h3><p class="small muted" style="margin-top:4px">${L(`Boeken blijven hier ${TRASH_DAYS} dagen staan. Daarna zijn ze echt weg.`, `Books stay here for ${TRASH_DAYS} days. After that they are gone for good.`)}</p>
+    <div style="margin-top:12px">${list.map(b => `<div class="scanopt"><span class="book mini">${coverArt(b)}</span><span class="t">${esc(b.title)}<small>${esc([b.status === 'want' ? L('Leeslijst', 'Reading list') : L('Gelezen', 'Read'), b.author].filter(Boolean).join(' · '))}</small></span><button class="btn sm" data-act="trashBack" data-b="${esc(b.id)}">${L('Terugzetten', 'Restore')}</button></div>`).join('')}</div>
+    ${list.length > 1 ? `<button class="btn good" data-act="trashAll">${L(`Alle ${list.length} terugzetten`, `Restore all ${list.length}`)}</button>` : ''}
+    <button class="btn ghost" data-act="close">${L('Sluiten', 'Close')}</button>`);
+}
+// Books deleted more than 30 days ago (or wiped by an older version) are cleared out of the database, once per session.
+function purgeTrash() {
+  if (S.purged || DEMO || !S.store?.delMany) return; S.purged = true;
+  const old = Object.values(D().books || {}).filter(b => b.pid === S.me && b.deleted && (b.deleted === true || Date.now() - b.deleted >= TRASH_DAYS * 864e5));
+  if (old.length) S.store.delMany(S.code, old.map(b => ['books', b.id])).catch(() => { });
 }
 function wantList(pid, mine, wants) {
   const who = D().people[pid];
-  const quick = mine ? `<div class="wadd"><input class="inp" id="want-new" maxlength="120" placeholder="${L('Boektip? Typ de titel…', 'Book tip? Type the title…')}" autocomplete="off" enterkeyhint="done" aria-label="${L('Titel van een boek dat je wilt lezen', 'Title of a book you want to read')}"><button class="btn good" data-act="wantAdd" aria-label="${L('Op de leeslijst', 'Add to the reading list')}">${I.plus}</button></div>
-    <p class="small muted" style="margin:6px 2px 12px">${L('Zo opgeslagen. Tik later op een boek om de schrijver, wie het aanraadde of een link toe te voegen.', 'Saved in a second. Tap a book later to add the author, who recommended it or a link.')}</p>`
+  const quick = mine ? `<div class="wadd"><input class="inp" id="want-new" maxlength="120" placeholder="${L('Boektip? Typ de titel…', 'Book tip? Type the title…')}" autocomplete="off" enterkeyhint="done" aria-label="${L('Titel van een boek dat je wilt lezen', 'Title of a book you want to read')}"><button class="btn good" data-act="wantAdd" aria-label="${L('Op de leeslijst', 'Add to the reading list')}">${I.plus}</button><label class="btn wcam" aria-label="${L('Foto van een boek', 'Photo of a book')}">${I.camera}<input type="file" accept="image/*" data-chg="scanFile" class="vh"></label></div>
+    <p class="small muted" style="margin:6px 2px 12px">${L('Typ de titel, of maak een foto van de kaft: dan leest Milo de titel en schrijver voor je.', 'Type the title, or take a photo of the cover: Milo reads the title and author for you.')}</p>`
     : `<p class="small muted" style="margin:0 2px 12px">🎁 ${L(`Cadeau-idee nodig? Dit zijn boeken die ${esc(who.name)} graag wil lezen.`, `Need a present idea? These are books ${esc(who.name)} would like to read.`)}</p>`;
   const row = w => { const meta = [w.tipFrom ? L(`Tip van ${esc(w.tipFrom)}`, `Tip from ${esc(w.tipFrom)}`) : '', w.created ? esc(shortDate(ymd(new Date(w.created)))) : ''].filter(Boolean).join(' · ');
     return `<div class="wrow"><button class="wmain" data-act="wantOpen" data-b="${esc(w.id)}"><span class="book mini">${coverArt(w)}</span><span class="t">${esc(w.title)}${w.author ? `<small>${esc(w.author)}</small>` : ''}${meta ? `<small class="muted">${meta}</small>` : ''}</span></button>${mine ? `<button class="wdone" data-act="wantRead" data-b="${esc(w.id)}">${I.check}<span>${L('Gelezen', 'Read')}</span></button>` : ''}</div>`; };
@@ -946,7 +970,7 @@ function addWant() {
   Sound.play('check'); buzz(15); toast(L(`🔖 “${title}” staat op je leeslijst`, `🔖 “${title}” is on your reading list`));
   render(); $('#want-new')?.focus();
 }
-function openWant(w) {
+function openWant(w, pre = null) {
   const link = safeUrl(w?.link), linkA = link ? `<a class="wlink" href="${esc(link)}" target="_blank" rel="noopener noreferrer">↗ ${L('Open de link', 'Open the link')} <span class="muted">${esc(hostOf(link))}</span></a>` : '';
   if (w && w.pid !== S.me) {
     modal(`<div class="bdetail"><div class="book big">${coverArt(w)}</div><h3 style="text-align:center;margin-top:16px">${esc(w.title)}</h3>${w.author ? `<p class="muted" style="text-align:center;margin:2px 0 0;font-weight:800">${esc(w.author)}</p>` : ''}
@@ -954,13 +978,14 @@ function openWant(w) {
       <button class="btn ghost" data-act="close">${L('Sluiten', 'Close')}</button></div>`);
     return;
   }
-  S.bk = { id: w?.id || rid(12), cover: coverOk(w?.cover) ? w.cover : '', isNew: !w, sure: false };
+  const v = w || pre || {};
+  S.bk = { id: w?.id || rid(12), cover: coverOk(v.cover) ? v.cover : '', isNew: !w, sure: false };
   modal(`<h3>${w ? L('Op je leeslijst', 'On your reading list') : L('Boektip opslaan', 'Save a book tip')}</h3>
     <div class="bkform"><label class="bkpick">${bkPreview()}<input type="file" id="bk-file" accept="image/*" data-chg="bkFile" class="vh"></label>
       <div class="bkfields">
-        <label class="field" style="margin-top:0"><span>${L('Titel', 'Title')}</span><input class="inp" id="bk-title" maxlength="120" value="${esc(w?.title || '')}" autocomplete="off"></label>
-        <label class="field"><span>${L('Schrijver', 'Author')}</span><input class="inp" id="bk-author" maxlength="80" value="${esc(w?.author || '')}" autocomplete="off"></label>
-        <label class="field"><span>${L('Tip van', 'Tip from')}</span><input class="inp" id="w-tip" maxlength="60" value="${esc(w?.tipFrom || '')}" placeholder="${L('Wie raadde hem aan?', 'Who recommended it?')}" autocomplete="off"></label>
+        <label class="field" style="margin-top:0"><span>${L('Titel', 'Title')}</span><input class="inp" id="bk-title" maxlength="120" value="${esc(v.title || '')}" autocomplete="off"></label>
+        <label class="field"><span>${L('Schrijver', 'Author')}</span><input class="inp" id="bk-author" maxlength="80" value="${esc(v.author || '')}" autocomplete="off"></label>
+        <label class="field"><span>${L('Tip van', 'Tip from')}</span><input class="inp" id="w-tip" maxlength="60" value="${esc(v.tipFrom || '')}" placeholder="${L('Wie raadde hem aan?', 'Who recommended it?')}" autocomplete="off"></label>
       </div></div>
     ${S.bk.cover ? `<button class="linkbtn small" data-act="bkNoCover" style="margin-top:6px">${L('Foto weghalen', 'Remove photo')}</button>` : ''}
     <label class="field"><span>${L('Waarom wil je hem lezen?', 'Why do you want to read it?')}</span><textarea class="inp" id="w-why" rows="3" maxlength="500" style="min-height:90px" placeholder="${L('Waar gaat het over, wat hoorde je erover?', 'What is it about, what did you hear about it?')}">${esc(w?.why || '')}</textarea></label>
@@ -1012,6 +1037,115 @@ async function shrinkImage(file) {
   let q = 0.8, url = c.toDataURL('image/jpeg', q);
   while (url.length > 170000 && q > 0.45) { q -= 0.1; url = c.toDataURL('image/jpeg', q); }
   return url;
+}
+/* ---------- Milo reads a cover: text recognition on the phone itself, then Open Library for the real title ---------- */
+// The photo never leaves the phone. Only the words Milo read go to Open Library, a free book catalogue, to look the book up.
+const OCR_BASE = new URL('vendor/ocr/', location.href).href;
+let ocrW = null, ocrOnProg = null;
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
+const loadScript = src => new Promise((ok, no) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = () => no(new Error('load')); document.head.appendChild(el); });
+async function ocrLines(file) {
+  if (!window.Tesseract) await loadScript(OCR_BASE + 'tesseract.min.js');
+  if (!ocrW) ocrW = await Tesseract.createWorker('eng', 1, { workerPath: OCR_BASE + 'worker.min.js', corePath: OCR_BASE.replace(/\/$/, ''), langPath: OCR_BASE + 'lang', logger: m => ocrOnProg?.(m) });
+  const bmp = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+  const { data } = await ocrW.recognize(c, {}, { text: true, blocks: true });
+  const out = [];
+  for (const b of data.blocks || []) for (const pa of b.paragraphs || []) for (const l of pa.lines || []) out.push({ t: (l.text || '').trim(), c: l.confidence, h: l.bbox.y1 - l.bbox.y0, y: (l.bbox.y0 + l.bbox.y1) / 2 / c.height });
+  return out;
+}
+const OCR_STOP = new Set('the and for with from into that this your you are was het een van voor met dat die wat hoe naar over door zijn'.split(' '));
+// From the lines on a cover: the biggest text is usually the title, a name near the top or bottom the author.
+function coverGuess(lines) {
+  const clean = t => t.replace(/[^\p{L}\p{N}'’&:.\- ]+/gu, ' ').replace(/\s+/g, ' ').replace(/^[\s.:&'’-]+|[\s:&'’-]+$/g, '').trim();
+  const ls = lines.map(l => ({ ...l, t: clean(l.t) })).filter(l => l.c >= 55 && (l.t.match(/\p{L}/gu) || []).length >= 3 && !/bestseller|million|copies|miljoen|exemplaren|york times|sunday times|roman$/i.test(l.t));
+  if (!ls.length) return { title: '', author: '', words: [] };
+  const isName = l => { const w = l.t.replace(/\.$/, '').split(' '); return w.length >= 2 && w.length <= 4 && !/[,:&]/.test(l.t) && w.every(x => /^\p{Lu}[\p{L}'’.-]*$/u.test(x) || /^(van|de|der|den|von|le|la|du|da|ter|ten)$/i.test(x)); };
+  const byH = [...ls].sort((a, b) => b.h - a.h), top = byH[0], edge = l => Math.min(l.y, 1 - l.y);
+  let authorL = ls.filter(l => l !== top && isName(l)).sort((a, b) => edge(a) - edge(b))[0] || null;
+  if (!authorL && isName(top) && byH.length > 1 && byH[1].h > top.h * 0.6) authorL = top;
+  const titleL = byH.find(l => l !== authorL) || top;
+  const titleLs = ls.filter(l => l !== authorL && (l === titleL || (l.h >= titleL.h * 0.72 && Math.abs(l.y - titleL.y) < 0.22))).sort((a, b) => a.y - b.y);
+  const nice = t => { const lt = t.match(/\p{L}/gu) || [], up = lt.filter(c => c !== c.toLowerCase()).length; return lt.length > 3 && up / lt.length > 0.7 ? t.toLowerCase().replace(/(^|\s)(\p{L})/gu, (m, a, b) => a + b.toUpperCase()) : t; };
+  const title = nice(titleLs.map(l => l.t).join(' ')).slice(0, 120), author = authorL ? nice(authorL.t.replace(/\.$/, '')) : '';
+  const words = [];
+  for (const l of byH) if (l !== authorL) for (const w of l.t.split(' ')) { const x = w.replace(/[^\p{L}\p{N}'’-]/gu, ''); if ((x.match(/\p{L}/gu) || []).length >= 3 && !OCR_STOP.has(x.toLowerCase()) && !words.includes(x)) words.push(x); }
+  return { title, author, words: words.slice(0, 8) };
+}
+const normW = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').split(' ').filter(w => w.length > 2);
+async function olSearch(g) {
+  const enc = encodeURIComponent, qs = [];
+  if (g.title && g.author) qs.push(`title=${enc(g.title)}&author=${enc(g.author)}`);
+  if (g.title) qs.push(`q=${enc([g.title, g.author].filter(Boolean).join(' '))}`);
+  if (g.words.length > 1) qs.push(`q=${enc(g.words.slice(0, 6).join(' '))}`);
+  if (g.words.length > 3) qs.push(`q=${enc(g.words.slice(0, 3).join(' '))}`);
+  if (g.author) qs.push(`author=${enc(g.author)}`);
+  const known = new Set([...normW(g.title), ...normW(g.author), ...g.words.flatMap(normW)]);
+  for (const q of [...new Set(qs)].slice(0, 4)) {
+    try {
+      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 9000);
+      const r = await fetch(`https://openlibrary.org/search.json?${q}&fields=title,author_name,cover_i,first_publish_year&limit=8`, { signal: ctl.signal });
+      clearTimeout(tm); if (!r.ok) continue;
+      const docs = (await r.json()).docs || [], out = [], keys = new Set();
+      docs.forEach((d, i) => {
+        const author = (d.author_name || [])[0] || '', k = normW(d.title).join(' ') + '|' + normW(author).join(' ');
+        if (!d.title || keys.has(k)) return; keys.add(k);
+        const ws = [...normW(d.title), ...normW(author)], hit = ws.filter(w => known.has(w)).length / Math.max(1, ws.length);
+        out.push({ title: String(d.title).slice(0, 120), author: author.slice(0, 80), cover: d.cover_i || null, year: d.first_publish_year || null, score: hit * 2 - i * 0.06 + (d.cover_i ? 0.1 : 0) });
+      });
+      if (out.length) return out.sort((a, b) => b.score - a.score).slice(0, 4);
+    } catch { }
+  }
+  return [];
+}
+async function readCover(file, onProg) {
+  ocrOnProg = onProg || null;
+  let g = { title: '', author: '', words: [] };
+  try { g = coverGuess(await withTimeout(ocrLines(file), 60000)); } catch (e) { console.warn('ocr', e); }
+  const found = g.title || g.words.length ? await olSearch(g) : [];
+  return { g, found };
+}
+const olCover = id => `https://covers.openlibrary.org/b/id/${encodeURIComponent(id)}-M.jpg`;
+// From the reading list's camera button: Milo reads the photo, you pick the right book, then add who recommended it.
+async function scanWant(file) {
+  const token = S.scanT = (S.scanT || 0) + 1, url = URL.createObjectURL(file);
+  modal(`<div class="scan"><div class="scanimg"><img src="${url}" alt=""><i class="scanline"></i></div>
+    <h3 style="text-align:center;margin-top:14px">${L(`${TNAME} leest de kaft…`, `${TNAME} is reading the cover…`)}</h3>
+    <div class="bar"><i id="scanbar" style="width:4%"></i></div>
+    <p class="small muted" style="text-align:center;margin-top:10px">${L('De foto blijft op je telefoon. Alleen de woorden die Milo leest, gaan naar Open Library om het boek op te zoeken.', 'The photo stays on your phone. Only the words Milo reads go to Open Library to look the book up.')}</p>
+    <button class="btn ghost" data-act="close">${L('Annuleren', 'Cancel')}</button></div>`);
+  let cover = ''; try { cover = await shrinkImage(file); } catch { }
+  const bar = p => { const b = $('#scanbar'); if (b) b.style.width = Math.round(p) + '%'; };
+  const { g, found } = await readCover(file, m => { if (m.status === 'recognizing text') bar(45 + (m.progress || 0) * 45); else if (/^(loading|initializ)/.test(m.status || '')) bar(5 + (m.progress || 0) * 35); });
+  URL.revokeObjectURL(url);
+  if (token !== S.scanT || !modalOpen()) return;
+  S.scanRes = { g, found, cover };
+  if (!found.length) {
+    openWant(null, { title: g.title, author: g.author, cover });
+    toast(g.title ? L(`${TNAME} kon het boek niet opzoeken. Klopt de titel?`, `${TNAME} couldn't look the book up. Is the title right?`) : L(`${TNAME} kon de kaft niet lezen. Typ de titel even zelf.`, `${TNAME} couldn't read the cover. Please type the title.`), 3600);
+    return;
+  }
+  modal(`<h3>${L('Welk boek is het?', 'Which book is it?')}</h3>
+    <div style="margin-top:12px">${found.map((f, i) => `<button class="scanopt" data-act="scanPick" data-i="${i}">${f.cover ? `<img src="${olCover(f.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="noc">📖</span>'}<span class="t">${esc(f.title)}<small>${esc([f.author, f.year].filter(Boolean).join(' · '))}</small></span></button>`).join('')}</div>
+    <button class="btn ghost" data-act="scanPick" data-i="-1">${L('Geen van deze, zelf invullen', 'None of these, fill in myself')}</button>`);
+}
+// In the add-a-book forms: picking a cover photo with the title still empty lets Milo fill in title and author.
+async function scanInto(file) {
+  const form = $('.bkform'); if (!form) return;
+  const token = S.scanT = (S.scanT || 0) + 1;
+  $('#bk-scan')?.remove();
+  form.insertAdjacentHTML('afterend', `<p class="small bkscan" id="bk-scan">🐢 ${L(`${TNAME} leest de kaft…`, `${TNAME} is reading the cover…`)}</p>`);
+  const { g, found } = await readCover(file);
+  const st = $('#bk-scan'), ti = $('#bk-title'), au = $('#bk-author');
+  if (token !== S.scanT || !st || !ti) return;
+  const pick = found[0] || (g.title ? { title: g.title, author: g.author } : null);
+  if (!pick) { st.textContent = L(`${TNAME} kon de kaft niet lezen. Typ de titel even zelf.`, `${TNAME} couldn't read the cover. Please type the title.`); return; }
+  if (!ti.value.trim()) ti.value = pick.title;
+  if (au && !au.value.trim()) au.value = pick.author || '';
+  S.scanAlts = found;
+  st.innerHTML = `🐢 ${L(`${TNAME} las`, `${TNAME} read`)}: <b>${esc(pick.title)}</b>${pick.author ? ` · ${esc(pick.author)}` : ''}. ${L('Klopt het niet? Pas het gewoon aan.', "Not right? Just change it.")}`
+    + (found.length > 1 ? `<span class="sugg" style="margin-top:6px">${found.slice(1).map((f, i) => `<button data-act="scanAlt" data-i="${i + 1}">${esc(f.title)}${f.author ? ` · ${esc(f.author)}` : ''}</button>`).join('')}</span>` : '');
 }
 function promptBook(h, d) {
   if (h.pid !== S.me || !isDone(h, d)) return;
@@ -1581,6 +1715,11 @@ addEventListener('resize', tourReflow); addEventListener('scroll', tourReflow, {
 function go(view) { S.view = view; if (view === 'today') { S.date = today(); S.followToday = true; } render(); window.scrollTo(0, 0); }
 const ACT = {
   close: () => closeModal(),
+  trashOpen: () => openTrash(),
+  trashBack: el => { put([S.code, 'books', el.dataset.b], { deleted: false, updated: Date.now() }); dropStarterIfDup(); toast(L('Teruggezet', 'Restored')); openTrash(); render(); },
+  trashAll: () => { const now = Date.now(); trashOf(S.me).forEach(b => put([S.code, 'books', b.id], { deleted: false, updated: now })); dropStarterIfDup(); closeModal(); toast(L('Alles teruggezet', 'All restored')); render(); },
+  scanPick: el => { const r = S.scanRes; if (!r) return; const f = r.found[+el.dataset.i]; openWant(null, f ? { title: f.title, author: f.author, cover: r.cover } : { title: r.g.title, author: r.g.author, cover: r.cover }); },
+  scanAlt: el => { const f = S.scanAlts?.[+el.dataset.i]; if (!f) return; $('#bk-title').value = f.title; $('#bk-author').value = f.author || ''; },
   tourNext: () => tourMove(1), tourBack: () => tourMove(-1), tourSkip: () => tourEnd(true), tourStart: () => startTour(),
   lang: el => { S.ob.name = $('#ob-name')?.value || S.ob.name; setLang(el.dataset.l); },
   obBack: () => { S.screen = 'welcome'; S.ob = {}; render(); },
@@ -1642,11 +1781,11 @@ const ACT = {
     if (raw && !link) { toast(L('Deze link klopt niet', 'This link is not valid')); $('#w-link').focus(); return; }
     const isNew = S.bk.isNew, data = { pid: S.me, status: 'want', title, author: $('#bk-author').value.trim().slice(0, 80), tipFrom: $('#w-tip').value.trim().slice(0, 60), why: $('#w-why').value.slice(0, 500), link, cover: S.bk.cover || '', updated: Date.now() };
     if (isNew) data.created = Date.now();
-    put([S.code, 'books', S.bk.id], data); closeModal(); toast(isNew ? L(`🔖 “${title}” staat op je leeslijst`, `🔖 “${title}” is on your reading list`) : L('Opgeslagen', 'Saved'));
+    put([S.code, 'books', S.bk.id], data); dropStarterIfDup(); closeModal(); toast(isNew ? L(`🔖 “${title}” staat op je leeslijst`, `🔖 “${title}” is on your reading list`) : L('Opgeslagen', 'Saved'));
   },
   wantDel: el => {
     if (!S.bk.sure) { S.bk.sure = true; el.textContent = L('Zeker weten? Tik nog een keer', 'Sure? Tap again'); return; }
-    put([S.code, 'books', S.bk.id], { deleted: true, title: '', author: '', why: '', link: '', cover: '', updated: Date.now() }); closeModal(); toast(L('Van je leeslijst gehaald', 'Removed from your reading list'));
+    put([S.code, 'books', S.bk.id], { deleted: Date.now(), updated: Date.now() }); closeModal(); toast(L('Van je leeslijst gehaald. Terugzetten kan 30 dagen via Onlangs verwijderd.', 'Removed from your list. You can restore it for 30 days under Recently deleted.'), 3600);
   },
   bkFromWant: el => {
     const w = D().books?.[el.dataset.b]; if (!w) return;
@@ -1669,7 +1808,7 @@ const ACT = {
       <ul class="rlist">${li(L('je habits en doelen', 'your habits and goals'))}${li(L('alle vinkjes, gewicht en stappen', 'all ticks, weight and steps'))}${li(L('je reeksen, schilden, mijlpalen en strafpot', 'your streaks, shells, milestones and penalty pot'))}</ul>
       ${nb ? `<label class="toggle" style="margin-top:10px"><span class="t">${L(`Ook mijn gelezen boeken wissen (${nb})`, `Also erase my read books (${nb})`)}<small>${L('Anders blijft je boekenplank staan', 'Otherwise your bookshelf stays')}</small></span><input type="checkbox" id="reset-books"></label>` : ''}
       ${nw ? `<label class="toggle" style="margin-top:10px"><span class="t">${L(`Ook mijn leeslijst wissen (${nw})`, `Also erase my reading list (${nw})`)}<small>${L('Anders blijft je leeslijst staan', 'Otherwise your reading list stays')}</small></span><input type="checkbox" id="reset-wants"></label>` : ''}
-      <p class="small muted" style="margin-top:10px">${p ? L(`${esc(p.name)} houdt alles; jullie blijven gekoppeld. Je instellingen, zoals herinneringen, blijven ook staan.`, `${esc(p.name)} keeps everything; you stay linked. Your settings, like reminders, stay too.`) : L('Je instellingen, zoals herinneringen, blijven staan.', 'Your settings, like reminders, stay.')} ${L('Dit kun je niet ongedaan maken.', "This can't be undone.")}</p>
+      <p class="small muted" style="margin-top:10px">${p ? L(`${esc(p.name)} houdt alles; jullie blijven gekoppeld. Je instellingen, zoals herinneringen, blijven ook staan.`, `${esc(p.name)} keeps everything; you stay linked. Your settings, like reminders, stay too.`) : L('Je instellingen, zoals herinneringen, blijven staan.', 'Your settings, like reminders, stay.')} ${nb || nw ? L(`Gewiste boeken kun je nog ${TRASH_DAYS} dagen terugzetten bij Onlangs verwijderd; de rest kun je niet ongedaan maken.`, `Erased books can be restored for ${TRASH_DAYS} days under Recently deleted; the rest can't be undone.`) : L('Dit kun je niet ongedaan maken.', "This can't be undone.")}</p>
       <button class="btn danger-solid" data-act="resetGo">${L('Wis alles en begin opnieuw', 'Erase everything and start over')}</button>
       <button class="btn ghost" data-act="close">${L('Annuleren', 'Cancel')}</button>`);
   },
@@ -1680,12 +1819,13 @@ const ACT = {
     const list = [
       ...Object.values(d.habits).filter(h => h.pid === me).map(h => ['habits', h.id]),
       ...Object.entries(d.days).filter(([, v]) => v.pid === me).map(([k]) => ['days', k]),
-      // read books and the reading list are separate choices; neither is erased unless ticked
-      ...Object.values(d.books || {}).filter(b => b.pid === me && (b.status === 'want' ? wants : books)).map(b => ['books', b.id])
     ];
+    // read books and the reading list are separate choices; neither is touched unless ticked, and ticked ones stay restorable for 30 days
+    const gone = Object.values(d.books || {}).filter(b => b.pid === me && !b.deleted && (b.status === 'want' ? wants : books));
     try { await S.store.delMany(S.code, list); }
     catch (e) { el.disabled = false; S.resetSure = false; el.textContent = L('Wis alles en begin opnieuw', 'Erase everything and start over'); toast(L('Wissen mislukt: ', 'Could not erase: ') + (e.code || e.message)); return; }
     list.forEach(([col, id]) => { if (d[col]) delete d[col][id]; }); DV++;
+    const now = Date.now(); gone.forEach(b => put([S.code, 'books', b.id], { deleted: now, updated: now }));
     const emptyShelf = (books || wants) && !booksOf(me).length && !wantsOf(me).length;
     put([S.code, 'people', me], { since: Date.now(), lastDate: null, epoch: (d.people[me]?.epoch || 0) + 1, ...(emptyShelf ? { starterBook: null } : {}) });
     LS.set('cracksSeen2', []); LS.set('tour1', 'due'); LS.del('plate1'); S.tPrev = {}; S.tAnim = {};
@@ -1710,7 +1850,7 @@ const ACT = {
   },
   bookDel: el => {
     if (!S.bk.sure) { S.bk.sure = true; el.textContent = L('Zeker weten? Tik nog een keer', 'Sure? Tap again'); return; }
-    put([S.code, 'books', S.bk.id], { deleted: true, title: '', author: '', note: '', cover: '', updated: Date.now() }); closeModal(); toast(L('Boek verwijderd', 'Book deleted'));
+    put([S.code, 'books', S.bk.id], { deleted: Date.now(), updated: Date.now() }); closeModal(); toast(L('Boek verwijderd. Terugzetten kan 30 dagen via Onlangs verwijderd.', 'Book deleted. You can restore it for 30 days under Recently deleted.'), 3600);
   },
   msAll: el => { S.msAll = S.msAll || {}; S.msAll[el.dataset.p] = !S.msAll[el.dataset.p]; render(); },
   msGo: () => { closeModal(); go('progress'); setTimeout(() => $('#ms')?.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth' }), 120); },
@@ -1783,7 +1923,9 @@ const CHG = {
     try { S.bk.cover = await shrinkImage(f); } catch { toast(L('Deze foto kon ik niet openen', 'Could not open this photo')); return; }
     const p = $('#bk-prev'); if (p) p.outerHTML = bkPreview();
     el.value = '';
+    if (!$('#bk-title')?.value.trim() && !$('#bk-author')?.value.trim()) scanInto(f);
   },
+  scanFile: el => { const f = el.files?.[0]; el.value = ''; if (f) scanWant(f); },
   amount: el => {
     const h = D().habits[el.dataset.h]; if (!h) return;
     const raw = el.value.trim(), v = raw === '' ? null : parseAmt(raw);

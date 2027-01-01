@@ -357,6 +357,23 @@ h2.sec{font-size:22px;margin:22px 0 10px}
 @keyframes twinkle{50%{opacity:.35}}
 .btn.addfirst{margin:2px 0 0;display:flex;align-items:center;justify-content:center;gap:8px}
 .btn.addfirst svg{width:22px;height:22px}
+.wadd .wcam{background:var(--sunk);color:var(--ink);cursor:pointer}
+.scan .scanimg{position:relative;margin:0 auto;width:150px;height:214px;border-radius:12px;overflow:hidden;box-shadow:0 12px 26px -12px rgba(0,0,0,.55);background:var(--sunk)}
+.scan .scanimg img{width:100%;height:100%;object-fit:cover;display:block}
+.scanline{position:absolute;left:0;right:0;height:3px;background:linear-gradient(90deg,transparent,var(--me),transparent);box-shadow:0 0 14px 2px var(--me);animation:scanmove 1.5s ease-in-out infinite alternate}
+@keyframes scanmove{from{top:6%}to{top:92%}}
+.scan .bar{height:8px;margin-top:12px}
+.scan .bar i{background:var(--me)}
+.scanopt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px;border-radius:14px;background:var(--sunk);margin-bottom:8px;color:var(--ink)}
+.scanopt>img,.scanopt .noc{width:46px;height:68px;border-radius:6px;object-fit:cover;flex:none;background:var(--card);display:grid;place-items:center;font-size:22px}
+.scanopt .book.mini{flex:none}
+.scanopt .t{flex:1;min-width:0;font-weight:900;font-size:16px;line-height:1.25}
+.scanopt small{display:block;font-weight:700;color:var(--muted);font-size:13px;margin-top:2px}
+.scanopt .btn.sm{flex:none;width:auto;min-height:40px;padding:0 14px;margin:0;font-size:14px}
+.bkscan{margin:8px 2px 0;font-weight:700;color:var(--muted)}
+.bkscan b{color:var(--ink)}
+.bkscan .sugg{display:flex;flex-wrap:wrap;gap:6px}
+.trashlink{display:block;margin:18px auto 4px;font-size:14px;color:var(--muted)}
 #tour{position:fixed;inset:0;z-index:55}
 #tour .tblock{position:absolute;inset:0;touch-action:none}
 #tour .thole{position:fixed;border-radius:18px;pointer-events:none;box-shadow:0 0 0 200vmax rgba(8,16,24,.66),0 0 0 3px rgba(255,255,255,.92),0 0 22px 4px rgba(255,255,255,.35);transition:left .32s ease,top .32s ease,width .32s ease,height .32s ease}
@@ -403,6 +420,6 @@ canvas.fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-
 <script src="config.js?v=19"></script>
 <script src="vendor/firebase.js?v=2"></script>
 <script src="turtle.js?v=19"></script>
-<script src="app.js?v=22"></script>
+<script src="app.js?v=23"></script>
 </body>
 </html>
